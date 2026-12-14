@@ -1,0 +1,214 @@
+<div class="nnc-wf" id="nnc-wf">
+<style>
+.nnc-wf {
+  --tray: #faf8f4; --card: #ffffff; --back: #e7e2d8; --graph: #e2e8f0;
+  --line: #18181b; --ink: #18181b; --muted: #6b7280; --track: #d6d3cd; --code: #f3f1ec;
+  --blue: #2563B8; --red: #D4483B; --green: #169c6c; --slate: #3b4958;
+  background: var(--tray); border: 1.5px solid var(--line); border-radius: 12px;
+  padding: 12px 14px; margin: 1.5em 0; color: var(--ink);
+  font-family: Inter, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-md-color-scheme=default]) .nnc-wf {
+    --tray: #1b1a18; --card: #232220; --back: #3a3630; --graph: #2c3440;
+    --line: #d4d4d8; --ink: #f1f0ec; --muted: #9a9891; --track: #46443f; --code: #141413;
+    --blue: #5b93e0; --red: #ec6a5d; --green: #2fbf8a; --slate: #9fb0c2;
+  }
+}
+[data-md-color-scheme=slate] .nnc-wf {
+  --tray: #1b1a18; --card: #232220; --back: #3a3630; --graph: #2c3440;
+  --line: #d4d4d8; --ink: #f1f0ec; --muted: #9a9891; --track: #46443f; --code: #141413;
+  --blue: #5b93e0; --red: #ec6a5d; --green: #2fbf8a; --slate: #9fb0c2;
+}
+.nnc-wf-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.nnc-wf-btn {
+  font: 600 12px/1 inherit; font-family: inherit; color: var(--ink); background: var(--card);
+  border: 1.5px solid var(--line); border-radius: 999px; padding: 6px 11px; cursor: pointer;
+}
+.nnc-wf-btn.nnc-wf-on { background: var(--ink); color: var(--tray); }
+.nnc-wf-play { min-width: 74px; margin-right: 6px; }
+.nnc-wf-svg { display: block; width: 100%; height: auto; }
+.nnc-wf-svg text { font-family: inherit; }
+.nnc-wf-tray { fill: var(--tray); }
+.nnc-wf-card { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+.nnc-wf-backcard { fill: var(--back); stroke: var(--line); stroke-width: 1.5; }
+.nnc-wf-graph { fill: var(--graph); stroke: var(--line); stroke-width: 1.5; }
+.nnc-wf-tap { fill: var(--card); stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.nnc-wf-st { transition: stroke .3s, stroke-width .3s; }
+.nnc-wf-st.nnc-wf-act { stroke: var(--blue); stroke-width: 2.5; }
+.nnc-wf-ink { fill: var(--ink); }
+.nnc-wf-mut { fill: var(--muted); }
+.nnc-wf-stroke { stroke: var(--line); fill: none; }
+.nnc-wf-track { stroke: var(--track); stroke-width: 2; }
+.nnc-wf-pill { stroke: #18181b; stroke-width: 1.5; }
+.nnc-wf-ptext { fill: #18181b; font-size: 12px; }
+.nnc-wf-hit { cursor: pointer; }
+.nnc-wf-lane { transition: opacity .3s; }
+.nnc-wf-dot { stroke: var(--card); stroke-width: 2; filter: drop-shadow(0 0 5px currentColor); transition: fill .35s, color .35s; }
+.nnc-wf-fx { opacity: 0; transition: opacity .25s; transform-box: fill-box; transform-origin: center; }
+.nnc-wf-fx.nnc-wf-live { opacity: 1; animation: nnc-wf-pop .5s ease-out; }
+.nnc-wf-arrow.nnc-wf-live path { animation: nnc-wf-dash .5s linear infinite; }
+.nnc-wf-out { opacity: .4; transition: opacity .3s; }
+.nnc-wf-out.nnc-wf-live { opacity: 1; }
+@keyframes nnc-wf-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+@keyframes nnc-wf-dash { to { stroke-dashoffset: -9; } }
+.nnc-wf-insp {
+  margin-top: 8px; background: var(--card); border: 1.5px solid var(--line); border-radius: 10px;
+  padding: 9px 12px; font-size: 13px; line-height: 1.45; min-height: 46px;
+  display: grid; grid-template-columns: 1fr 2.4fr 1fr; gap: 12px; align-items: center;
+}
+.nnc-wf-insp.nnc-wf-all { display: block; }
+.nnc-wf-insp b { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.nnc-wf-insp pre { margin: 0; padding: 5px 8px; background: var(--code); border-radius: 6px; font-size: 12px; white-space: pre; overflow-x: auto; }
+@media (max-width: 640px) { .nnc-wf-insp { grid-template-columns: 1fr; gap: 6px; } }
+</style>
+<div class="nnc-wf-bar">
+  <button class="nnc-wf-btn nnc-wf-play" type="button">❚❚ Pause</button>
+  <button class="nnc-wf-btn nnc-wf-f nnc-wf-on" type="button" data-k="all">All</button>
+  <button class="nnc-wf-btn nnc-wf-f" type="button" data-k="A">A · Chat</button>
+  <button class="nnc-wf-btn nnc-wf-f" type="button" data-k="B">B · Guard</button>
+  <button class="nnc-wf-btn nnc-wf-f" type="button" data-k="C">C · Kernel</button>
+  <button class="nnc-wf-btn nnc-wf-f" type="button" data-k="D">D · Export</button>
+</div>
+<svg class="nnc-wf-svg" viewBox="0 0 900 310" role="img" aria-label="Four requests share one batch through an unmodified multi-GPU vLLM: a CUDA graph, a batched tap, and a steer or decode step, each ending in its own outcome."></svg>
+<div class="nnc-wf-insp nnc-wf-all"></div>
+<script>
+(function () {
+  var NS = "http://www.w3.org/2000/svg";
+  var ALL_TEXT = "Four different requests share one multi-GPU vLLM batch: compiled graphs stay intact while each request runs its own Python logic.";
+  var LANES = [
+    { k: "A", y: 96,  fill: "#f9e2af", name: "Normal Chat",  out: "Clean reply",      dot: "var(--slate)",
+      code: "model.generate(prompt, edits=[])\n# plain compiled decode, zero hooks" },
+    { k: "B", y: 136, fill: "#f4d1ce", name: "Injection",    out: "Refused safely",   dot: "var(--red)",
+      code: "flag = model.span_monitor(h30[0] + h30[1]) > 0.5\nmodel.model.layers[49].output[0][-1:] += alpha * steer" },
+    { k: "C", y: 176, fill: "#bed0ea", name: "Kernel Audit", out: "Exact fp32 slice", dot: "var(--blue)",
+      code: "attn = model.model.layers[49].self_attn.attn\np = attn.kernel.probs(heads=4, query=-1).save()" },
+    { k: "D", y: 216, fill: "#cce5d8", name: "Harvest",      out: "Disk handle",      dot: "var(--green)",
+      code: "where = nnsight.save(\n    model.model.layers[30].export(lambda o: o[0] + o[1]))" }
+  ];
+  var X0 = 134, X1 = 752, S1 = [190, 320], S2 = [365, 495], S3 = [540, 670], PERIOD = 6200, TRAVEL = 0.72;
+  function el(tag, attrs, parent, text) {
+    var e = document.createElementNS(NS, tag);
+    for (var a in attrs) e.setAttribute(a, attrs[a]);
+    if (text != null) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  }
+  function pill(p, x, y, w, h, fill, label, cls) {
+    var g = el("g", { "class": cls || "" }, p);
+    el("rect", { x: x, y: y, width: w, height: h, rx: h / 2, fill: fill, "class": "nnc-wf-pill" }, g);
+    el("text", { x: x + w / 2, y: y + h / 2 + 4, "text-anchor": "middle", "class": "nnc-wf-ptext" }, g, label);
+    return g;
+  }
+  function build(svg) {
+    el("rect", { x: 0, y: 0, width: 900, height: 310, rx: 12, "class": "nnc-wf-tray" }, svg);
+    // left: the batch
+    el("rect", { x: 7, y: 74, width: 124, height: 164, rx: 10, fill: "none", "class": "nnc-wf-stroke", "stroke-width": 1.2, "stroke-dasharray": "4 3" }, svg);
+    el("text", { x: 69, y: 66, "text-anchor": "middle", "font-size": 13, "font-weight": 700, "class": "nnc-wf-ink" }, svg, "1 Batch");
+    // center: stacked GPU cards
+    el("rect", { x: 168, y: 28, width: 530, height: 238, rx: 10, "class": "nnc-wf-backcard" }, svg);
+    el("rect", { x: 160, y: 20, width: 530, height: 238, rx: 10, "class": "nnc-wf-card" }, svg);
+    el("text", { x: 176, y: 41, "font-size": 13, "font-weight": 700, "class": "nnc-wf-ink" }, svg, "Unmodified vLLM (Multi-GPU)");
+    el("rect", { x: 606, y: 28, width: 72, height: 18, rx: 9, fill: "var(--back)", "class": "nnc-wf-stroke", "stroke-width": 1 }, svg);
+    el("text", { x: 642, y: 41, "text-anchor": "middle", "font-size": 11, "class": "nnc-wf-ink" }, svg, "GPU 0..N");
+    var st = [
+      el("rect", { x: S1[0], y: 52, width: 130, height: 196, rx: 8, "class": "nnc-wf-graph nnc-wf-st" }, svg),
+      el("rect", { x: S2[0], y: 52, width: 130, height: 196, rx: 8, "class": "nnc-wf-tap nnc-wf-st" }, svg),
+      el("rect", { x: S3[0], y: 52, width: 130, height: 196, rx: 8, "class": "nnc-wf-card nnc-wf-st" }, svg)
+    ];
+    [235, 255, 275].forEach(function (x) { el("line", { x1: x, y1: 80, x2: x, y2: 238, stroke: "var(--line)", "stroke-opacity": .12, "stroke-width": 6 }, svg); });
+    el("text", { x: 247, y: 71, "text-anchor": "middle", "font-size": 12, "font-weight": 700, "class": "nnc-wf-ink" }, svg, "CUDA Graph");
+    var lock = el("g", { transform: "translate(290 61)" }, svg);
+    el("path", { d: "M2 4 V1.5 a3 3 0 0 1 6 0 V4", "class": "nnc-wf-stroke", "stroke-width": 1.3 }, lock);
+    el("rect", { x: 0, y: 4, width: 10, height: 7, rx: 1.5, fill: "var(--line)" }, lock);
+    el("text", { x: 430, y: 71, "text-anchor": "middle", "font-size": 12, "font-weight": 700, "class": "nnc-wf-ink" }, svg, "Batched Tap");
+    el("text", { x: 605, y: 71, "text-anchor": "middle", "font-size": 12, "font-weight": 700, "class": "nnc-wf-ink" }, svg, "Steer / Decode");
+    var lanes = {}, outs = [], dots = [], fx = {};
+    LANES.forEach(function (L) {
+      var g = el("g", { "class": "nnc-wf-lane" }, svg);
+      el("line", { x1: 124, y1: L.y, x2: 762, y2: L.y, "class": "nnc-wf-track" }, g);
+      var inp = pill(g, 14, L.y - 14, 110, 28, L.fill, L.k + " · " + L.name, "nnc-wf-hit");
+      inp.dataset.k = L.k;
+      var out = pill(g, 762, L.y - 14, 128, 28, L.fill, L.out, "nnc-wf-hit nnc-wf-out");
+      out.dataset.k = L.k;
+      outs.push(out);
+      if (L.k === "B") {
+        fx.flag = pill(g, 444, L.y - 30, 44, 16, "var(--red)", "", "nnc-wf-fx");
+        el("text", { x: 466, y: L.y - 18.5, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#fff" }, fx.flag, "FLAG");
+        fx.steer = pill(g, 616, L.y - 30, 50, 16, "var(--green)", "", "nnc-wf-fx");
+        el("text", { x: 641, y: L.y - 18.5, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#fff" }, fx.steer, "+ steer");
+      }
+      if (L.k === "C") {
+        fx.mat = el("g", { "class": "nnc-wf-fx" }, g);
+        for (var i = 0; i < 9; i++) el("rect", { x: 446 + (i % 3) * 6, y: L.y - 31 + Math.floor(i / 3) * 6, width: 5, height: 5, rx: 1, fill: "var(--blue)", "fill-opacity": [1, .5, .8, .6, 1, .4, .9, .5, .7][i] }, fx.mat);
+        el("text", { x: 468, y: L.y - 21, "font-size": 10, "font-weight": 700, fill: "var(--blue)" }, fx.mat, ".kernel");
+      }
+      if (L.k === "D") {
+        fx.disk = el("g", { "class": "nnc-wf-arrow" }, g);
+        el("path", { d: "M430 " + (L.y + 8) + " V268", stroke: "var(--green)", "stroke-width": 2, "stroke-dasharray": "5 4", fill: "none" }, fx.disk);
+        el("path", { d: "M425 264 L430 271 L435 264", stroke: "var(--green)", "stroke-width": 2, fill: "none" }, fx.disk);
+        el("text", { x: 437, y: 250, "font-size": 10, "font-weight": 700, fill: "var(--green)" }, fx.disk, ".export()");
+        pill(g, 392, 274, 76, 22, L.fill, "NVMe Disk");
+      }
+      dots.push(el("circle", { cx: X0, cy: L.y, r: 7, fill: L.dot, style: "color:" + L.dot, "class": "nnc-wf-dot" }, g));
+      lanes[L.k] = g;
+    });
+    return { st: st, lanes: lanes, outs: outs, dots: dots, fx: fx };
+  }
+  function init() {
+    var root = document.getElementById("nnc-wf");
+    if (!root || root.dataset.bound === "1") return;
+    root.dataset.bound = "1";
+    var svg = root.querySelector(".nnc-wf-svg"), insp = root.querySelector(".nnc-wf-insp");
+    var playBtn = root.querySelector(".nnc-wf-play"), fBtns = root.querySelectorAll(".nnc-wf-f");
+    var V = build(svg), playing = true, acc = 0, last = null, sel = "all";
+    function on(node, yes) { node.classList.toggle("nnc-wf-live", yes); }
+    function select(k) {
+      sel = (k === sel && k !== "all") ? "all" : k;
+      for (var key in V.lanes) V.lanes[key].style.opacity = (sel === "all" || sel === key) ? 1 : 0.2;
+      fBtns.forEach(function (b) { b.classList.toggle("nnc-wf-on", b.dataset.k === sel); });
+      insp.innerHTML = "";
+      insp.classList.toggle("nnc-wf-all", sel === "all");
+      if (sel === "all") { insp.textContent = ALL_TEXT; return; }
+      var L = LANES.filter(function (l) { return l.k === sel; })[0];
+      [["Request", L.k + " · " + L.name], ["NNsight code", null], ["Outcome", L.out]].forEach(function (c) {
+        var d = document.createElement("div"), b = document.createElement("b");
+        b.textContent = c[0];
+        d.appendChild(b);
+        if (c[1] == null) { var pre = document.createElement("pre"); pre.textContent = L.code; d.appendChild(pre); }
+        else d.appendChild(document.createTextNode(c[1]));
+        insp.appendChild(d);
+      });
+    }
+    function frame(t) {
+      if (!document.body.contains(root)) return; // page swapped by instant navigation
+      if (last != null && playing) acc += Math.min(t - last, 50);
+      last = t;
+      var u = (acc % PERIOD) / PERIOD, p = Math.min(u / TRAVEL, 1);
+      var x = X0 + (X1 - X0) * (p * p * (3 - 2 * p));
+      V.dots.forEach(function (d) { d.setAttribute("cx", x.toFixed(1)); });
+      var steered = x >= 600, green = "var(--green)", red = "var(--red)";
+      V.dots[1].setAttribute("fill", steered ? green : red);
+      V.dots[1].style.color = steered ? green : red;
+      [S1, S2, S3].forEach(function (s, i) { V.st[i].classList.toggle("nnc-wf-act", x >= s[0] && x <= s[1]); });
+      var tapped = x >= 425 && x < 590;
+      on(V.fx.flag, tapped); on(V.fx.mat, tapped); on(V.fx.disk, tapped);
+      on(V.fx.steer, steered);
+      V.outs.forEach(function (o) { on(o, p >= 1); });
+      requestAnimationFrame(frame);
+    }
+    playBtn.addEventListener("click", function () {
+      playing = !playing;
+      playBtn.textContent = playing ? "❚❚ Pause" : "▶ Play";
+    });
+    fBtns.forEach(function (b) { b.addEventListener("click", function () { select(b.dataset.k); }); });
+    svg.querySelectorAll(".nnc-wf-hit").forEach(function (h) { h.addEventListener("click", function () { select(h.dataset.k); }); });
+    select("all");
+    requestAnimationFrame(frame);
+  }
+  if (typeof document$ !== "undefined") document$.subscribe(init);
+  else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
+</script>
+</div>

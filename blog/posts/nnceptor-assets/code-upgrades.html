@@ -1,0 +1,357 @@
+<div class="nnc-upgrades" id="nnc-upgrades">
+<style>
+.nnc-upgrades {
+  --bg: #fcfcfb;
+  --card: #ffffff;
+  --border: #e1e0d9;
+  --ink: #0b0b0b;
+  --ink2: #4a4946;
+  --muted: #7c7a74;
+  --code-bg: #f5f4f0;
+  --accent: #2a78d6;
+  --accent-soft: rgba(42, 120, 214, 0.10);
+  --good: #1baf7a;
+  --good-soft: rgba(27, 175, 122, 0.12);
+  --warn: #eb6834;
+  --warn-soft: rgba(235, 104, 52, 0.12);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 1.4em 0;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-md-color-scheme=default]) .nnc-upgrades {
+    --bg: #181817;
+    --card: #212120;
+    --border: #32322f;
+    --ink: #f5f5f3;
+    --ink2: #c9c8c2;
+    --muted: #8e8d87;
+    --code-bg: #131312;
+    --accent: #4c96f0;
+    --accent-soft: rgba(76, 150, 240, 0.15);
+    --good: #25c48b;
+    --good-soft: rgba(37, 196, 139, 0.16);
+    --warn: #f07645;
+    --warn-soft: rgba(240, 118, 69, 0.16);
+  }
+}
+[data-md-color-scheme=slate] .nnc-upgrades {
+  --bg: #181817;
+  --card: #212120;
+  --border: #32322f;
+  --ink: #f5f5f3;
+  --ink2: #c9c8c2;
+  --muted: #8e8d87;
+  --code-bg: #131312;
+  --accent: #4c96f0;
+  --accent-soft: rgba(76, 150, 240, 0.15);
+  --good: #25c48b;
+  --good-soft: rgba(37, 196, 139, 0.16);
+  --warn: #f07645;
+  --warn-soft: rgba(240, 118, 69, 0.16);
+}
+.nnc-up-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.nnc-up-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0;
+}
+.nnc-up-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.nnc-up-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.nnc-up-tab {
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink2);
+  border-radius: 7px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.nnc-up-tab:hover {
+  border-color: var(--accent);
+}
+.nnc-up-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.nnc-up-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+@media (max-width: 760px) {
+  .nnc-up-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.nnc-up-col {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.nnc-up-col.after {
+  border-color: var(--good);
+}
+.nnc-up-col-hdr {
+  padding: 7px 12px;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+.nnc-up-col.before .nnc-up-col-hdr {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.nnc-up-col.after .nnc-up-col-hdr {
+  background: var(--good-soft);
+  color: var(--good);
+}
+.nnc-up-code {
+  margin: 0;
+  padding: 11px 12px;
+  background: var(--code-bg);
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.52;
+  color: var(--ink);
+  overflow-x: auto;
+  white-space: pre;
+  flex: 1;
+}
+.nnc-up-bars {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.nnc-up-bar-row {
+  display: grid;
+  grid-template-columns: 168px 1fr 115px;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .nnc-up-bar-row {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+}
+.nnc-up-bar-track {
+  height: 12px;
+  background: var(--code-bg);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.nnc-up-bar-fill {
+  height: 100%;
+  border-radius: 6px;
+  transition: width 0.28s ease;
+}
+.nnc-up-bar-val {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: right;
+}
+.nnc-up-note {
+  margin-top: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+</style>
+
+<div class="nnc-up-head">
+  <div class="nnc-up-title">Three Opt-In Primitives for Batched Experiments</div>
+  <div class="nnc-up-sub">Compare baseline single-request blocks against coalesced, vectorized, and direct-export forms</div>
+</div>
+
+<div class="nnc-up-tabs" role="tablist">
+  <button type="button" class="nnc-up-tab active" data-up="attach">1. Shared Probes &amp; SAEs (model.attach)</button>
+  <button type="button" class="nnc-up-tab" data-up="vectorized">2. Multi-Layer Policies (vectorized=True)</button>
+  <button type="button" class="nnc-up-tab" data-up="export">3. Corpus Harvesting (.export)</button>
+</div>
+
+<div class="nnc-up-grid">
+  <div class="nnc-up-col before">
+    <div class="nnc-up-col-hdr">
+      <span>Naive Single-Request Pattern</span>
+      <span id="nnc-up-before-tag">Reloads weights per request</span>
+    </div>
+    <pre class="nnc-up-code" id="nnc-up-before-code"></pre>
+  </div>
+  <div class="nnc-up-col after">
+    <div class="nnc-up-col-hdr">
+      <span>With NNceptor Primitive</span>
+      <span id="nnc-up-after-tag">4.1x faster at B=256</span>
+    </div>
+    <pre class="nnc-up-code" id="nnc-up-after-code"></pre>
+  </div>
+</div>
+
+<div class="nnc-up-bars" id="nnc-up-bars"></div>
+<div class="nnc-up-note" id="nnc-up-note"></div>
+
+<script>
+(function() {
+  var DATA = {
+    attach: {
+      beforeTag: "256 separate kernel launches",
+      afterTag: "4.1x faster (1 batched GPU call)",
+      beforeCode:
+'# Probe travels inside every request closure:\n' +
+'sae = SparseAutoencoder(4096, 32768)\n\n' +
+'with model.trace(prompt):\n' +
+'    out = model.model.layers[16].output\n' +
+'    h = out[0][-1:] + out[1][-1:]\n' +
+'    feats = sae(h).cpu().save()',
+      afterCode:
+'# Send weights once; coalesce across requests:\n' +
+'sae_op = model.attach("sae", sae, rows="token")\n\n' +
+'with model.trace(prompt):\n' +
+'    out = model.model.layers[16].output\n' +
+'    h = out[0][-1:] + out[1][-1:]\n' +
+'    feats = sae_op(h).cpu().save()',
+      bars: [
+        { label: "Per-request closure", val: "9.6k tok/s", pct: 22, color: "var(--warn)" },
+        { label: "model.attach (coalesced)", val: "38.9k tok/s", pct: 89, color: "var(--good)" },
+        { label: "Plain compiled vLLM", val: "43.4k tok/s", pct: 100, color: "var(--muted)" }
+      ],
+      note: "<strong>When to use:</strong> Any time concurrent requests call the same probe, SAE, or helper module (even if each request runs different Python <code>if/else</code> branches!). Pass <code>rows=\"token\"</code> for per-token modules or <code>rows=\"span\"</code> for variable-length sequence probes like EMA and attention pooling."
+    },
+    vectorized: {
+      beforeTag: "Steps 256 Python loops per layer",
+      afterTag: "6.9x to 20x faster multi-layer decode",
+      beforeCode:
+'# Host Python branch runs 1 coroutine per request:\n' +
+'with model.edit(name="guard"):\n' +
+'    for _ in tracer.all():\n' +
+'        out10 = layers[10].output\n' +
+'        score = (out10[0][-1:] + out10[1][-1:]) @ w\n' +
+'        if score > tau:\n' +
+'            layers[20].output[0][-1:] += steer',
+      afterCode:
+'# Straight-line template runs ONCE per engine step:\n' +
+'with model.edit(name="guard", vectorized=True):\n' +
+'    for _ in tracer.all():\n' +
+'        out10 = layers[10].output\n' +
+'        score = (out10[0][-1:] + out10[1][-1:]) @ w\n' +
+'        delta = torch.where(score > tau, steer, 0)\n' +
+'        layers[20].output[0][-1:] += delta',
+      bars: [
+        { label: "Uncoalesced Python loops (31L)", val: "313 tok/s", pct: 5, color: "var(--warn)" },
+        { label: "Per-request coroutines (31L)", val: "912 tok/s", pct: 14, color: "var(--accent)" },
+        { label: "edit(vectorized=True) (31L)", val: "6,310 tok/s", pct: 96, color: "var(--good)" },
+        { label: "Plain compiled vLLM", val: "6,568 tok/s", pct: 100, color: "var(--muted)" }
+      ],
+      note: "<strong>Trade-off:</strong> Best when many requests share one straight-line policy (<code>B/G &ge; 16</code>). If requests run dozens of distinct programs or data-dependent Python <code>if</code> branches, omit <code>vectorized=True</code>: per-request coroutines with site-level coalescing avoid <code>vmap</code> wrapper overhead and accept arbitrary Python."
+    },
+    export: {
+      beforeTag: "Stalls worker IPC & balloons RAM",
+      afterTag: "96% of raw vLLM speed to NVMe",
+      beforeCode:
+'# Ships full activation tensors back through Python IPC:\n' +
+'with model.edit(name="dump"):\n' +
+'    acts = [\n' +
+'        (layers[i].output[0] + layers[i].output[1]).cpu()\n' +
+'        for i in [10, 20, 30, 40]\n' +
+'    ]\n' +
+'    saved = nnsight.save(acts)',
+      afterCode:
+'# Streams straight from GPU to parallel NVMe shards:\n' +
+'model = VLLM("...70B", export_dir="/nvme/acts", ...)\n' +
+'with model.edit(name="dump", vectorized=True):\n' +
+'    handles = [\n' +
+'        layers[i].export(lambda o: o[0] + o[1])\n' +
+'        for i in [10, 20, 30, 40]\n' +
+'    ]\n' +
+'    where = nnsight.save(handles)',
+      bars: [
+        { label: "vLLM-Lens (Python IPC return)", val: "2,540 tok/s", pct: 17, color: "var(--warn)" },
+        { label: "DMI-Lib (dedicated export fork)", val: "10,800 tok/s", pct: 72, color: "var(--accent)" },
+        { label: "NNceptor .export() (70B, TP=4)", val: "14,360 tok/s", pct: 96, color: "var(--good)" },
+        { label: "Plain compiled vLLM (no export)", val: "15,000 tok/s", pct: 100, color: "var(--muted)" }
+      ],
+      note: "<strong>When to use:</strong> Keep <code>.save()</code> for interactive notebook inspection where you want tensors in Python right away. Switch to <code>.export()</code> for million-token SAE or probe datasets: workers coalesce rows into NUMA-pinned memory and flush parallel shards in the background (~11.6 min per 10M tokens on 70B)."
+    }
+  };
+
+  function initUpgrades() {
+    var root = document.getElementById("nnc-upgrades");
+    if (!root || root.dataset.bound === "1") return;
+    root.dataset.bound = "1";
+
+    var beforeTag = document.getElementById("nnc-up-before-tag");
+    var afterTag = document.getElementById("nnc-up-after-tag");
+    var beforeCode = document.getElementById("nnc-up-before-code");
+    var afterCode = document.getElementById("nnc-up-after-code");
+    var barsEl = document.getElementById("nnc-up-bars");
+    var noteEl = document.getElementById("nnc-up-note");
+    var tabs = root.querySelectorAll(".nnc-up-tab");
+
+    function render(key) {
+      var d = DATA[key];
+      beforeTag.textContent = d.beforeTag;
+      afterTag.textContent = d.afterTag;
+      beforeCode.textContent = d.beforeCode;
+      afterCode.textContent = d.afterCode;
+      barsEl.innerHTML = d.bars.map(function(b) {
+        return '<div class="nnc-up-bar-row">' +
+          '<div>' + b.label + '</div>' +
+          '<div class="nnc-up-bar-track"><div class="nnc-up-bar-fill" style="width:' + b.pct + '%;background:' + b.color + '"></div></div>' +
+          '<div class="nnc-up-bar-val">' + b.val + '</div>' +
+        '</div>';
+      }).join("");
+      noteEl.innerHTML = d.note;
+      tabs.forEach(function(t) {
+        t.classList.toggle("active", t.dataset.up === key);
+      });
+    }
+
+    tabs.forEach(function(t) {
+      t.addEventListener("click", function() { render(t.dataset.up); });
+    });
+    render("attach");
+  }
+
+  if (typeof document$ !== "undefined") {
+    document$.subscribe(initUpgrades);
+  } else if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initUpgrades);
+  } else {
+    initUpgrades();
+  }
+})();
+</script>
+</div>

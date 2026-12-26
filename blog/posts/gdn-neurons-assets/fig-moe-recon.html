@@ -1,0 +1,343 @@
+<div class="krx" id="krx-moe">
+<style>
+.krx{--bar:#faf8f4;--rule:#d6d3cb;--ink:#27272a;--muted:#6b7280;--acc:#1f5aa6;--chip:#ffffff;margin:1.4em auto 1.5em;max-width:640px;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--bar);font-family:Arial,Helvetica,sans-serif}
+[data-md-color-scheme="slate"] .krx{--bar:#1f222a;--rule:#3a3f4b;--ink:#e5e7eb;--muted:#9ca3af;--acc:#7fb0e6;--chip:#2a2e38}
+.krx-stage{background:#ffffff;padding:6px 8px 4px}
+.krx-stage svg{display:block;width:100%;height:auto;font-family:Arial,Helvetica,sans-serif}
+.krx-bar{display:flex;align-items:center;gap:10px;padding:7px 10px 3px;border-top:1px solid var(--rule)}
+.krx-btn{flex:none;width:32px;height:26px;border:1px solid var(--rule);border-radius:4px;background:var(--chip);color:var(--ink);cursor:pointer;font-size:12px;line-height:1;padding:0}
+.krx-range{flex:1;min-width:0;margin:0;accent-color:var(--acc);cursor:pointer}
+.krx-phases{display:flex;flex-wrap:wrap;gap:4px;padding:3px 10px 2px}
+.krx-ph{border:1px solid var(--rule);background:var(--chip);color:var(--muted);border-radius:3px;padding:2px 8px;font-size:11.5px;font-family:inherit;cursor:pointer}
+.krx-ph.on{background:var(--acc);border-color:var(--acc);color:#ffffff}
+[data-md-color-scheme="slate"] .krx-ph.on{color:#111318}
+.krx-cap{padding:4px 12px 9px;font-size:12.5px;line-height:1.45;color:var(--ink);min-height:2.9em}
+</style>
+<div class="krx-stage"><svg viewBox="0 0 666 632" role="img" aria-label="Animated fused MoE reconstruction: tokens route to expert buckets, the fused W2 sum keeps only y3, reconstruction replays W2 on a3,5 and a3,64"></svg></div>
+<div class="krx-bar"><button class="krx-btn" type="button" aria-label="Play or pause">&#10074;&#10074;</button><input class="krx-range" type="range" min="0" max="1000" value="0" aria-label="Animation time"></div>
+<div class="krx-phases"></div>
+<div class="krx-cap"></div>
+<script>
+(function () {
+  const root = document.getElementById("krx-moe");
+  if (!root) return;
+  /* ---------- shared engine (identical in the three kernel figures) ---------- */
+  const svg = root.querySelector("svg"), NS = "http://www.w3.org/2000/svg";
+  const H = 3.16, S = 200, PT = S / 72;
+  const X = x => +(x * S).toFixed(1), Y = y => +((H - y) * S).toFixed(1);
+  const C = {
+    hbm: "#f4d1ce", idle: "#fdedeb", idleEc: "#b88b86", sram: "#ebf3fc", row: "#dbeafe", sramEc: "#7c96b6",
+    rowEc: "#5b7ba3", probs: "#b8d1ed", mask: "#fdf3cf", maskEc: "#b8a368", card: "#faf8f4", muted: "#525c6a",
+    acc: "#92400e", elEc: "#8b98a9", elBg: "#f8fafc", slate: "#64748b", sramTx: "#3b526e", ghost: "#d4d4d8"
+  };
+  const ST = {
+    idle: { fc: C.idle, ec: C.idleEc, lw: 0.72, dash: 1 }, kept: { fc: C.hbm, ec: "#000000", lw: 0.95 },
+    ghost: { fc: "#ffffff", ec: C.ghost, lw: 0.65, dash: 1 }, sram: { fc: C.sram, ec: C.sramEc, lw: 0.65, dash: 1 },
+    row: { fc: C.row, ec: C.rowEc, lw: 0.75, dash: 1 }, out: { fc: C.probs, ec: "#000000", lw: 0.95 },
+    white: { fc: "#ffffff", ec: "#000000", lw: 1.0 }, elided: { fc: C.elBg, ec: C.elEc, lw: 0.72, dash: 1 },
+    bf: { fc: "#e2e8f0", ec: "#334155", lw: 0.9 }
+  };
+  let P = svg, t = 0, R = 1;
+  const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const ease = v => v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2;
+  const raw = (a, b) => ease(clamp((t - a) / (b - a)));          /* transient progress */
+  const seg = (a, b) => raw(a, b) * R;                              /* persistent progress, rewinds at loop end */
+  const bump = (a, b, f) => { f = f || 0.2; const d = (b - a) * f; return Math.min(raw(a, a + d), 1 - raw(b - d, b)); };
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const mix = (a, b, p) => "#" + hex(a).map((v, i) => Math.round(lerp(v, hex(b)[i], p)).toString(16).padStart(2, "0")).join("");
+  const dash = lw => (2.2 * lw * PT).toFixed(1) + " " + (1.6 * lw * PT).toFixed(1);
+  function el(tag, a, par) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a) if (a[k] != null) e.setAttribute(k, a[k]);
+    (par || P).appendChild(e); return e;
+  }
+  function grp(fn) { const e = el("g", {}), prev = P; P = e; fn(); P = prev; return e; }
+  function rich(s, fs, up) {
+    const toks = []; let i = 0, buf = "";
+    while (i < s.length) {
+      const c = s[i];
+      if (c === "_" || c === "^") {
+        if (buf) toks.push([buf, 0]); buf = "";
+        let g; if (s[i + 1] === "{") { const j = s.indexOf("}", i); g = s.slice(i + 2, j); i = j + 1; } else { g = s[i + 1]; i += 2; }
+        toks.push([g, c === "_" ? 1 : -1]);
+      } else { buf += c; i++; }
+    }
+    if (buf) toks.push([buf, 0]);
+    let out = "", cur = 0;
+    toks.forEach(([str, lv]) => {
+      const off = lv === 1 ? fs * 0.3 : lv === -1 ? -fs * 0.36 : 0;
+      const parts = str.match(/[A-Za-z]+|[^A-Za-z]+/g) || [];
+      parts.forEach((p, j) => {
+        const it = !up && /^[A-Za-z]$/.test(p) && !/\/$/.test(parts[j - 1] || "") && !/^\//.test(parts[j + 1] || "");
+        const dy = off - cur; cur = off;
+        out += "<tspan" + (dy ? ' dy="' + dy.toFixed(1) + '"' : "") + (lv ? ' font-size="' + (fs * 0.7).toFixed(1) + '"' : "") +
+          (it ? ' font-style="italic"' : "") + ">" + p + "</tspan>";
+      });
+    });
+    return out;
+  }
+  function box(x, y, w, h, st, r) {
+    const e = el("rect", { x: X(x), y: Y(y + h), width: +(w * S).toFixed(1), height: +(h * S).toFixed(1), rx: r ? r * S : null });
+    sty(e, st); return e;
+  }
+  function sty(e, A, B, p) {
+    if (B === undefined) { B = A; p = 1; }
+    const lw = lerp(A.lw, B.lw, p) + (e.__pop || 0), d = (p < 0.5 ? A : B).dash;
+    e.setAttribute("fill", mix(A.fc, B.fc, p)); e.setAttribute("stroke", mix(A.ec, B.ec, p));
+    e.setAttribute("stroke-width", (lw * PT).toFixed(2)); e.setAttribute("stroke-dasharray", d ? dash(lw) : "none");
+  }
+  const mst = (A, B, p) => ({ fc: mix(A.fc, B.fc, p), ec: mix(A.ec, B.ec, p), lw: lerp(A.lw, B.lw, p), dash: (p < 0.5 ? A : B).dash });
+  function txt(x, y, s, o) {
+    o = o || {}; const fs = (o.size || 7.2) * PT;
+    const e = el("text", {
+      x: X(x), y: Y(y), "font-size": fs.toFixed(1), "text-anchor": o.ha === "left" ? "start" : "middle", "dominant-baseline": "central",
+      fill: o.color || "#000000", "font-weight": o.bold ? "bold" : null, "font-family": o.mono ? "Menlo,Consolas,'DejaVu Sans Mono',monospace" : null
+    });
+    e.innerHTML = o.plain ? s : rich(s, fs, o.up); return e;
+  }
+  function circ(x, y, r, fc, ec, lw, dsh) {
+    return el("circle", { cx: X(x), cy: Y(y), r: r * S, fill: fc, stroke: ec, "stroke-width": (lw * PT).toFixed(2), "stroke-dasharray": dsh ? dash(lw) : null });
+  }
+  function badge(x, y, n) {
+    return grp(() => { circ(x, y, 0.07, "#ffffff", "none", 0); circ(x, y, 0.058, "#3b4958", "#2c3744", 0.65); txt(x, y - 0.004, String(n), { size: 6.6, bold: true, color: "#ffffff", up: true }); });
+  }
+  function sigma(x, y, r, dashed, fs) {
+    const ec = dashed ? C.slate : C.acc;
+    return grp(() => { circ(x, y, r, dashed ? C.elBg : "#ffffff", ec, dashed ? 0.8 : 0.88, dashed); txt(x, y - 0.003, "Σ", { size: fs || 6.3, bold: true, color: ec, up: true }); });
+  }
+  /* growing polyline: set(p) reveals the first p of the path, the arrowhead rides the tip */
+  function arrow(pts, o) {
+    o = o || {}; const lw = o.lw || 0.95, col = o.color || "#000000";
+    const q = pts.map(v => [X(v[0]), Y(v[1])]), L = [0];
+    for (let i = 1; i < q.length; i++) L.push(L[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
+    const tot = L[L.length - 1], HL = (o.ms || 5.2) * 1.9;
+    const path = el("path", { fill: "none", stroke: col, "stroke-width": (lw * PT).toFixed(2), "stroke-dasharray": o.dash ? dash(lw) : null, "stroke-linejoin": "miter" });
+    const head = o.head ? el("polygon", { points: "0,0 " + (-HL) + "," + (HL * 0.42).toFixed(1) + " " + (-HL) + "," + (-HL * 0.42).toFixed(1), fill: col }) : null;
+    function at(d) {
+      let i = 1; while (i < L.length - 1 && L[i] < d) i++;
+      const a = q[i - 1], b = q[i], sl = (L[i] - L[i - 1]) || 1, f = clamp((d - L[i - 1]) / sl);
+      return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), Math.atan2(b[1] - a[1], b[0] - a[0])];
+    }
+    function set(p) {
+      p = clamp(p); const tip = p * tot, end = head ? Math.max(0, tip - HL * 0.85) : tip;
+      let d = "M" + q[0][0] + " " + q[0][1];
+      for (let i = 1; i < q.length && L[i - 1] < end; i++) { const v = L[i] <= end ? q[i] : at(end); d += " L" + v[0].toFixed(1) + " " + v[1].toFixed(1); }
+      path.setAttribute("d", d); path.style.opacity = p > 0.001 ? "" : 0;
+      if (head) { const v = at(tip); head.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ") rotate(" + (v[2] * 180 / Math.PI).toFixed(1) + ")"); head.style.opacity = tip > HL ? "" : 0; }
+    }
+    set(1);
+    return { set, at: p => at(clamp(p) * tot), path, head };
+  }
+  function chip(w, h, st, label, fs) {
+    return grp(() => { sty(el("rect", { x: -w * S / 2, y: -h * S / 2, width: w * S, height: h * S, rx: 4 }), st); if (label) el("text", { "font-size": (fs * PT).toFixed(1), "text-anchor": "middle", "dominant-baseline": "central", "font-weight": "bold" }).innerHTML = rich(label, fs * PT); });
+  }
+  function dot(r, fc) { return circ(0, H, r, fc, "#ffffff", 0.6); }
+  function place(e, a, p, vis) { const v = a.at(p); e.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ")"); e.style.opacity = vis; }
+  const op = (e, v) => { e.style.opacity = v.toFixed(3); };
+  function rectAt(e, x, y, w, h) { e.setAttribute("x", X(x)); e.setAttribute("y", Y(y + h)); e.setAttribute("width", (w * S).toFixed(1)); e.setAttribute("height", (h * S).toFixed(1)); }
+  function bridge(eyebrow, line1, line2) {
+    const scrim = el("rect", { x: X(0.04), y: Y(1.06), width: +(3.25 * S).toFixed(1), height: +(1.01 * S).toFixed(1), rx: 4, fill: "#ffffff" });
+    const card = grp(() => {
+      box(0.38, 0.31, 2.57, 0.60, { fc: C.card, ec: C.acc, lw: 1.05 }, 0.042);
+      box(1.16, 0.735, 1.01, 0.13, { fc: C.hbm, ec: C.acc, lw: 0.65 }, 0.028);
+      txt(1.665, 0.80, eyebrow, { size: 5.1, bold: true, color: C.acc, up: true });
+      txt(1.665, 0.585, line1, { size: 7.0, bold: true, color: "#111827" });
+      txt(1.665, 0.425, line2, { size: 5.75, color: "#475569" });
+    });
+    return (t0, t1) => {
+      const a = raw(t0, t0 + 0.42), b = 1 - raw(t1 - 0.42, t1), v = Math.min(a, b);
+      op(scrim, 0.82 * v); op(card, v);
+      const dy = (1 - a) * 10 - (1 - b) * 6;
+      card.setAttribute("transform", "translate(0 " + dy.toFixed(1) + ")");
+    };
+  }
+  function player(T, RS, phases, render) {
+    const endT = T - RS;
+    const btn = root.querySelector(".krx-btn"), rng = root.querySelector(".krx-range"), cap = root.querySelector(".krx-cap"), bar = root.querySelector(".krx-phases");
+    const chips = phases.map(ph => { const b = document.createElement("button"); b.type = "button"; b.className = "krx-ph"; b.textContent = ph[1]; bar.appendChild(b); b.onclick = () => { now = ph[0] + 0.01; playing = true; icon(); dirty = true; }; return b; });
+    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let now = reduce ? endT : 0, playing = !reduce, last = null, vis = true, dirty = true, curPh = -1;
+    const icon = () => { btn.innerHTML = playing ? "&#10074;&#10074;" : (now >= endT - 0.01 ? "&#8634;" : "&#9654;"); };
+    btn.onclick = () => { if (!playing && now >= endT - 0.01) now = 0; playing = !playing; icon(); dirty = true; };
+    rng.oninput = () => { now = rng.value / 1000 * endT; playing = false; icon(); dirty = true; };
+    if ("IntersectionObserver" in window) new IntersectionObserver(es => { vis = es[0].isIntersecting; }).observe(root);
+    icon();
+    function frame(ts) {
+      if (!root.isConnected) return;
+      if (last !== null && playing && vis) {
+        now += Math.min(0.1, (ts - last) / 1000);
+        if (now >= endT) { now = endT; playing = false; icon(); }
+        dirty = true;
+      }
+      last = ts;
+      if (dirty) {
+        t = now; R = 1; render();
+        rng.value = Math.round(now / endT * 1000);
+        let k = 0; phases.forEach((ph, i) => { if (now >= ph[0]) k = i; });
+        if (k !== curPh) { curPh = k; chips.forEach((c, i) => c.classList.toggle("on", i === k)); cap.innerHTML = phases[k][2]; }
+        dirty = false;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+  /* ---------- Fused MoE figure (coordinates in inches, same 2-panel grammar as the paper figure) ---------- */
+  const W = 3.33, IY = 1.41, CH = 0.185, MY0 = IY + 0.25, HDR = MY0 + 4 * CH + 0.095;
+  const QX = 0.10, QW = 0.38, BX = 0.80, BW = 0.72, SX = 1.76, SW = 0.78, YX = 2.84, YW = 0.38, XS = 2.69;
+  const RY0 = 0.20, RH = 0.185, AXB = 0.48, AWB = 0.62, W2X = 1.36, W2W = 0.80, W2H = 0.36, W2Y = RY0 + RH, OXB = 2.42, OWB = 0.74;
+  const ry = r => MY0 + (3 - r) * CH, rb = r => RY0 + (3 - r) * RH, yS = MY0 + 1.5 * CH;
+  txt(W / 2, H - 0.085, "Forward Pass: Fused Grouped GEMM vs. Kept Summary", { size: 8.1, bold: true, up: true });
+  box(0.02, IY, 3.29, 1.58, { fc: "#ffffff", ec: "#000000", lw: 0.95 }, 0.036);
+  /* tokens X */
+  txt(QX + QW / 2, HDR, "Tokens X", { size: 6.6, bold: true });
+  const xBox = [], xTx = [];
+  for (let r = 0; r < 4; r++) { xBox.push(box(QX, ry(r), QW, CH, ST.idle)); xTx.push(txt(QX + QW / 2, ry(r) + CH / 2, "x_" + (r + 1), { size: 7.0, color: C.muted })); }
+  txt(0.64, MY0 + 4 * CH + 0.08, "route", { size: 5.7, color: C.muted, up: true });
+  /* grouped expert buckets: E_1 <- x_1, E_5 <- x_3, E_64 <- x_3, E_64 <- x_4 */
+  const kept1 = grp(() => { badge(0.90, MY0 + 4 * CH + 0.29, 1); txt(1.00, MY0 + 4 * CH + 0.29, "a, perm", { ha: "left", size: 7.1, mono: true, bold: true, plain: true }); });
+  txt(BX + BW / 2, HDR, "Stage 1: a", { size: 6.6, bold: true });
+  const BUCK = [["E_1: a_{1,1}", 0], ["E_5: a_{3,5}", 2], ["E_{64}: a_{3,64}", 2], ["E_{64}: a_{4,64}", 3]];
+  const route = [], bBox = [], bTx = [], bTxB = [];
+  BUCK.forEach(([lbl, src], r) => {
+    const t3 = src === 2;
+    route.push(arrow([[QX + QW, ry(src) + CH / 2], [BX, ry(r) + CH / 2]], { head: 1, lw: t3 ? 0.92 : 0.65, dash: !t3, color: t3 ? C.acc : "#94a3b8", ms: 4.2 }));
+    bBox.push(box(BX, ry(r), BW, CH, ST.ghost));
+    bTx.push(txt(BX + BW / 2, ry(r) + CH / 2, lbl, { size: 6.2, color: C.muted }));
+    bTxB.push(t3 ? txt(BX + BW / 2, ry(r) + CH / 2, lbl, { size: 6.2, bold: true }) : null);
+  });
+  /* fused W2 + weighted sum in SRAM */
+  txt(SX + SW / 2, HDR, "Stage 2: W_2 (SRAM)", { size: 6.5, bold: true, color: C.sramTx });
+  const SL = ["w_{1,1} W_2(a)", "w_{3,5} W_2(a)", "w_{3,64} W_2(a)", "w_{4,64} W_2(a)"], toS = [], sLive = [];
+  for (let r = 0; r < 4; r++) {
+    toS.push(arrow([[BX + BW, ry(r) + CH / 2], [SX, ry(r) + CH / 2]], { head: 1, lw: 0.72, dash: 1, color: C.slate, ms: 3.8 }));
+    box(SX, ry(r), SW, CH, ST.sram);
+    sLive.push(grp(() => { box(SX, ry(r), SW, CH, ST.row); txt(SX + SW / 2, ry(r) + CH / 2, SL[r], { size: 5.6, color: "#334155" }); }));
+  }
+  const toSum = [2.5, 1.5].map(k => arrow([[SX + SW, MY0 + k * CH], [XS - 0.05, yS + (k > 2 ? 0.02 : 0)]], { lw: 0.8, color: C.acc }));
+  const sg = sigma(XS, yS, 0.048, false, 6.2);
+  const toY = arrow([[XS + 0.05, yS], [YX, yS]], { head: 1, lw: 0.9, color: C.acc, ms: 4.5 });
+  txt(YX + YW / 2, HDR, "Output Y", { size: 6.6, bold: true });
+  const yBox = [], yTx = [];
+  for (let r = 0; r < 4; r++) { yBox.push(box(YX, ry(r), YW, CH, ST.ghost)); yTx.push(txt(YX + YW / 2, ry(r) + CH / 2, "y_" + (r + 1), { size: 6.8, color: C.muted })); }
+  const vanish = txt(SX + SW / 2, IY + 0.115, "per-expert vectors vanish after weighted sum", { size: 5.7, color: C.sramTx, up: true });
+  /* moving tokens: x chips along routes, a chips into SRAM, w*W2(a) chips into the sum */
+  const xChip = BUCK.map(([, src]) => chip(0.2, 0.13, src === 2 ? ST.kept : ST.idle, "x_" + (src + 1), 5.4));
+  const aChip = [0, 1, 2, 3].map(r => chip(0.12, 0.09, BUCK[r][1] === 2 ? ST.kept : ST.idle));
+  const vChip = [0, 1].map(() => chip(0.12, 0.09, { fc: C.probs, ec: "#000000", lw: 0.8 }));
+  const yChip = chip(0.12, 0.09, { fc: C.probs, ec: "#000000", lw: 0.8 });
+  /* bottom panel */
+  const bot = grp(() => {
+    box(0.02, 0.03, 3.29, 1.24, { fc: "#ffffff", ec: "#000000", lw: 0.95 }, 0.036);
+  });
+  const hdrBF = grp(() => {
+    txt(0.22, 1.15, "Without Slicing: Full Replay", { ha: "left", size: 7.2, bold: true, up: true });
+  });
+  let nnSw;
+  const hdrNN = grp(() => {
+    txt(0.22, 1.15, "NNceptor Slice (token 3)", { ha: "left", size: 7.15, bold: true, up: true });
+    nnSw = box(1.90, 1.105, 0.11, 0.088, { fc: C.hbm, ec: "#000000", lw: 0.9 }); txt(2.045, 1.15, "kept", { ha: "left", size: 5.6, bold: true, up: true });
+    box(2.50, 1.105, 0.11, 0.088, { fc: C.idle, ec: C.idleEc, lw: 0.8, dash: 1 }); txt(2.645, 1.15, "skipped", { ha: "left", size: 5.6, bold: true, color: C.muted, up: true });
+  });
+  const skipTx = [];
+  const skipped = grp(() => {
+    for (const r of [0, 3]) {
+      const y = rb(r) + RH / 2, yw = W2Y + (r === 0 ? W2H : 0);
+      box(AXB, rb(r), AWB, RH, { fc: C.idle, ec: C.idleEc, lw: 0.7, dash: 1 }); skipTx.push(txt(AXB + AWB / 2, y, "a_{" + (r ? "4,64" : "1,1") + "} (skip)", { size: 5.4, color: C.muted }));
+      arrow([[AXB + AWB, y], [W2X + W2W / 2, y], [W2X + W2W / 2, yw]], { head: 1, lw: 0.72, dash: 1, color: C.elEc, ms: 4.0 });
+      box(OXB, rb(r), OWB, RH, { fc: C.elBg, ec: C.elEc, lw: 0.7, dash: 1 }); skipTx.push(txt(OXB + OWB / 2, y, "out_{" + (r ? "4,64" : "1,1") + "} (skip)", { size: 5.4, color: C.muted }));
+      arrow([[W2X + W2W, yw], [OXB - 0.14, y], [OXB, y]], { head: 1, lw: 0.72, dash: 1, color: C.elEc, ms: 4.0 });
+    }
+  });
+  const a2 = arrow([[BX + 0.06, MY0 + CH], [BX + 0.06, 1.34], [0.15, 1.34], [0.15, rb(1)], [AXB, rb(1)]], { head: 1, lw: 0.98 });
+  const bdg2 = badge(0.15, 0.86, 2);
+  /* all four routed rows replay in stage 2; rows of other tokens collapse to the dashed copies in stage 3 */
+  const RL = ["1,1", "3,5", "3,64", "4,64"], solo = r => r === 0 || r === 3;
+  const w2 = box(W2X, W2Y, W2W, W2H, { fc: C.card, ec: "#000000", lw: 0.92 }, 0.022);
+  const w2t = txt(W2X + W2W / 2, W2Y + W2H * 0.63, "Replay W_2", { size: 6.4, bold: true });
+  const w2All = txt(W2X + W2W / 2, W2Y + W2H * 0.3, "down-proj (all rows)", { size: 5.4, color: C.muted, up: true });
+  const w2Tok = txt(W2X + W2W / 2, W2Y + W2H * 0.3, "down-proj (tok 3)", { size: 5.4, color: C.muted, up: true });
+  const rowG = [], aRow = [], aRect = [], aTx = [], toW = [], fromW = [], oBox = [], oTx = [];
+  for (let r = 0; r < 4; r++) {
+    const y = rb(r) + RH / 2, yw = W2Y + (r === 0 ? W2H : 0);
+    rowG.push(grp(() => {
+      aRow.push(grp(() => { aRect.push(box(AXB, rb(r), AWB, RH, ST.bf)); aTx.push(txt(AXB + AWB / 2, y, "a_{" + RL[r] + "}", { size: 6.0, bold: true })); }));
+      toW.push(arrow(solo(r) ? [[AXB + AWB, y], [W2X + W2W / 2, y], [W2X + W2W / 2, yw]] : [[AXB + AWB, y], [W2X, y]], { head: 1, lw: 0.95, ms: 4.5 }));
+      fromW.push(arrow(solo(r) ? [[W2X + W2W, yw], [OXB - 0.14, y], [OXB, y]] : [[W2X + W2W, y], [OXB, y]], { head: 1, lw: 0.95, ms: 4.5 }));
+      oBox.push(box(OXB, rb(r), OWB, RH, ST.white)); oTx.push(txt(OXB + OWB / 2, y, "out_{" + RL[r] + "}", { size: 6.2, bold: true }));
+    }));
+  }
+  const a2Chip = RL.map(l => chip(0.2, 0.13, ST.bf, "a_{" + l + "}", 4.6));
+  const wIn = RL.map(() => chip(0.1, 0.08, ST.bf)), wOut = RL.map(() => chip(0.1, 0.08, ST.white));
+  const nnIn = [1, 2].map(() => chip(0.11, 0.085, ST.kept));
+  const sumTx = txt(OXB + OWB / 2, 0.11, "Σ w_e out_{3,e} = y_3", { size: 5.8, color: "#334155" });
+  const br = bridge("WITH NNCEPTOR", "Slice kept (a, perm) to token 3", "drop other tokens' routed rows");
+  /* ---------- timeline ---------- */
+  const XT = [0.4, 0.7, 0.7, 1.0];                                 /* route start per bucket row; x_3 splits */
+  function render() {
+    /* 1. routing: chips ride the route arrows, buckets fill on arrival */
+    route.forEach((a, r) => {
+      const p = raw(XT[r], XT[r] + 0.9); a.set(seg(XT[r], XT[r] + 0.9));
+      place(xChip[r], a, p, R * Math.min(1, p * 8) * (1 - raw(XT[r] + 0.8, XT[r] + 1.0)));
+    });
+    const sel = seg(10.2, 10.95), latch = seg(2.0, 2.4), ring = bump(2.0, 2.7, 0.3), nnRing = bump(10.3, 11.7, 0.25);
+    bBox.forEach((b, r) => {
+      const land = seg(XT[r] + 0.8, XT[r] + 1.05), t3 = BUCK[r][1] === 2;
+      b.__pop = (ring + (t3 ? nnRing * 1.1 : 0)) * 0.9;
+      sty(b, ST.ghost, mst(ST.idle, t3 ? ST.kept : mst(ST.kept, ST.idle, sel), latch), land);
+      op(bTx[r], land * (t3 ? 1 - sel : 1)); if (bTxB[r]) op(bTxB[r], land * sel);
+    });
+    op(kept1, latch);
+    /* 2. fused W2: per-row vectors live in SRAM, x_3's two experts collapse into y_3 */
+    toS.forEach((a, r) => { a.set(seg(2.7, 3.1)); place(aChip[r], a, raw(2.7, 3.2), bump(2.7, 3.25)); });
+    sLive.forEach((g, r) => op(g, raw(3.0 + 0.05 * r, 3.35 + 0.05 * r) * (1 - raw(5.0, 5.6))));
+    toSum.forEach((a, i) => { a.set(seg(3.6, 3.95)); place(vChip[i], a, raw(3.7, 4.2), bump(3.7, 4.25, 0.15)); });
+    const sp = seg(4.05, 4.3); op(sg, sp);
+    toY.set(seg(4.3, 4.6)); place(yChip, toY, raw(4.3, 4.75), bump(4.3, 4.8));
+    const yf = seg(4.65, 5.0);
+    yBox.forEach((b, r) => sty(b, ST.ghost, r === 2 ? { fc: C.sram, ec: "#000000", lw: 0.88 } : { fc: C.elBg, ec: C.elEc, lw: 0.65, dash: 1 }, yf));
+    yTx.forEach((e, r) => { e.setAttribute("fill", r === 2 ? mix(C.muted, "#000000", yf) : C.muted); e.setAttribute("font-weight", r === 2 && yf > 0.5 ? "bold" : "normal"); });
+    op(vanish, seg(5.1, 5.6));
+    /* 2. full replay (5.8..9.2) -> hold -> transition card (10.0..12.15) -> token-3 rows bloom -> other rows smoothly cross-dissolve -> output */
+    const botOn = seg(5.8, 6.2);
+    const nn = seg(10.0, 10.7), nOut = 1 - clamp(2 * nn), nIn = clamp(2 * nn - 1);            /* header swap during transition beat */
+    const hi = seg(12.0, 12.85);                                                              /* token-3 rows lock into coral-pink */
+    const col = seg(12.75, 13.85), cOut = 1 - clamp(2 * col), cIn = clamp(2 * col - 1);      /* boxes cross-dissolve smoothly; text swaps cleanly */
+    op(bot, 0.22 + 0.78 * botOn);
+    op(hdrBF, botOn * nOut); op(hdrNN, nIn);
+    nnSw.__pop = bump(10.5, 11.5, 0.3) * 0.9; sty(nnSw, { fc: C.hbm, ec: "#000000", lw: 0.9 });
+    a2.set(seg(6.3, 7.3));
+    a2Chip.forEach((c, i) => { const p = raw(6.3 + 0.15 * i, 7.35 + 0.15 * i); place(c, a2, p, R * Math.min(1, p * 8) * (1 - raw(7.25 + 0.15 * i, 7.45 + 0.15 * i))); });
+    aRow.forEach((g, i) => op(g, seg(7.3 + 0.15 * i, 7.5 + 0.15 * i)));
+    op(w2, seg(7.6, 7.9)); op(w2t, seg(7.6, 7.9));
+    toW.forEach((a, i) => { a.set(seg(8.0, 8.3)); place(wIn[i], a, raw(8.05, 8.45), bump(8.05, 8.5)); });
+    w2.__pop = (bump(8.45, 8.95, 0.3) + bump(14.1, 14.7, 0.3) * 0.8) * 0.8; sty(w2, { fc: C.card, ec: "#000000", lw: 0.92 });
+    fromW.forEach((a, i) => { a.set(seg(8.75, 9.05)); place(wOut[i], a, raw(8.75, 9.15), bump(8.75, 9.2)); });
+    oBox.forEach(b => op(b, seg(9.0, 9.15))); oTx.forEach((e, r) => op(e, seg(9.0, 9.15) * (solo(r) ? cOut : 1)));
+    /* 3. NNceptor slice: transition card -> highlight token-3 perm rows -> smoothly dissolve other rows -> finish token-3 outputs */
+    br(10.0, 12.15);
+    xBox.forEach((b, r) => { b.__pop = r === 2 ? nnRing * 1.1 : 0; sty(b, ST.idle, r === 2 ? ST.kept : ST.idle, r === 2 ? sel : 0); });
+    xTx[2].setAttribute("fill", mix(C.muted, "#000000", sel)); xTx[2].setAttribute("font-weight", sel > 0.5 ? "bold" : "normal");
+    op(bdg2, seg(11.9, 12.25));
+    [1, 2].forEach((r, idx) => {
+      aRect[r].__pop = bump(12.15, 12.85, 0.3) * 0.9;
+      sty(aRect[r], ST.bf, ST.kept, hi);
+      place(nnIn[idx], toW[r], raw(13.8, 14.35), bump(13.8, 14.4));
+    });
+    rowG.forEach((g, r) => op(g, solo(r) ? 1 - col : 1));
+    [0, 3].forEach(r => op(aTx[r], cOut));
+    skipTx.forEach(e => op(e, cIn));
+    op(skipped, col);
+    op(w2All, seg(7.6, 7.9) * nOut); op(w2Tok, nIn);
+    const of = seg(14.45, 15.0);
+    oBox.forEach((b, r) => { if (!solo(r)) sty(b, ST.white, ST.out, of); });
+    op(sumTx, seg(15.0, 15.4));
+  }
+  player(16.5, 0.8, [
+    [0, "1. Forward pass", "Tokens route into grouped expert buckets (<i>x</i><sub>3</sub> splits into <i>E</i><sub>5</sub> and <i>E</i><sub>64</sub>). The fused W<sub>2</sub> GEMM sums each token's experts in SRAM, so only <i>y</i><sub>3</sub> survives; the kernel already keeps <code>a</code> and <code>perm</code>."],
+    [5.8, "2. Full replay", "Without slicing, a replay un-permutes every routed row (<i>a</i><sub>1,1</sub>, <i>a</i><sub>3,5</sub>, <i>a</i><sub>3,64</sub>, <i>a</i><sub>4,64</sub>) and runs W<sub>2</sub> on all of them, materializing every per-expert output."],
+    [10.0, "3. NNceptor slice", "NNceptor slices kept (<code>a</code>, <code>perm</code>) to token 3 (<i>a</i><sub>3,5</sub>, <i>a</i><sub>3,64</sub>). Other tokens' rows smoothly drop out (dashed), and W<sub>2</sub> replays just those two rows to recover the discarded per-expert outputs."]
+  ], render);
+})();
+</script>
+</div>

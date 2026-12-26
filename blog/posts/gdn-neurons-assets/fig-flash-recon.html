@@ -1,0 +1,427 @@
+<div class="krx" id="krx-flash">
+<style>
+.krx{--bar:#faf8f4;--rule:#d6d3cb;--ink:#27272a;--muted:#6b7280;--acc:#1f5aa6;--chip:#ffffff;margin:1.4em auto 1.5em;max-width:640px;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--bar);font-family:Arial,Helvetica,sans-serif}
+[data-md-color-scheme="slate"] .krx{--bar:#1f222a;--rule:#3a3f4b;--ink:#e5e7eb;--muted:#9ca3af;--acc:#7fb0e6;--chip:#2a2e38}
+.krx-stage{background:#ffffff;padding:6px 8px 4px}
+.krx-stage svg{display:block;width:100%;height:auto;font-family:Arial,Helvetica,sans-serif}
+.krx-bar{display:flex;align-items:center;gap:10px;padding:7px 10px 3px;border-top:1px solid var(--rule)}
+.krx-btn{flex:none;width:32px;height:26px;border:1px solid var(--rule);border-radius:4px;background:var(--chip);color:var(--ink);cursor:pointer;font-size:12px;line-height:1;padding:0}
+.krx-range{flex:1;min-width:0;margin:0;accent-color:var(--acc);cursor:pointer}
+.krx-phases{display:flex;flex-wrap:wrap;gap:4px;padding:3px 10px 2px}
+.krx-ph{border:1px solid var(--rule);background:var(--chip);color:var(--muted);border-radius:3px;padding:2px 8px;font-size:11.5px;font-family:inherit;cursor:pointer}
+.krx-ph.on{background:var(--acc);border-color:var(--acc);color:#ffffff}
+[data-md-color-scheme="slate"] .krx-ph.on{color:#111318}
+.krx-cap{padding:4px 12px 9px;font-size:12.5px;line-height:1.45;color:var(--ink);min-height:2.9em}
+</style>
+<div class="krx-stage"><svg viewBox="0 0 666 632" role="img" aria-label="Animated FlashAttention reconstruction: the forward pass keeps l8; reconstruction reads q8, k6, k7 and l8 to produce p8,6 and p8,7"></svg></div>
+<div class="krx-bar"><button class="krx-btn" type="button" aria-label="Play or pause">&#10074;&#10074;</button><input class="krx-range" type="range" min="0" max="1000" value="0" aria-label="Animation time"></div>
+<div class="krx-phases"></div>
+<div class="krx-cap"></div>
+<script>
+(function () {
+  const root = document.getElementById("krx-flash");
+  if (!root) return;
+  /* ---------- shared engine (identical in the three kernel figures) ---------- */
+  const svg = root.querySelector("svg"), NS = "http://www.w3.org/2000/svg";
+  const H = 3.16, S = 200, PT = S / 72;
+  const X = x => +(x * S).toFixed(1), Y = y => +((H - y) * S).toFixed(1);
+  const C = {
+    hbm: "#f4d1ce", idle: "#fdedeb", idleEc: "#b88b86", sram: "#ebf3fc", row: "#dbeafe", sramEc: "#7c96b6",
+    rowEc: "#5b7ba3", probs: "#b8d1ed", mask: "#fdf3cf", maskEc: "#b8a368", card: "#faf8f4", muted: "#525c6a",
+    acc: "#92400e", elEc: "#8b98a9", elBg: "#f8fafc", slate: "#64748b", sramTx: "#3b526e", ghost: "#d4d4d8"
+  };
+  const ST = {
+    idle: { fc: C.idle, ec: C.idleEc, lw: 0.72, dash: 1 }, kept: { fc: C.hbm, ec: "#000000", lw: 0.95 },
+    ghost: { fc: "#ffffff", ec: C.ghost, lw: 0.65, dash: 1 }, sram: { fc: C.sram, ec: C.sramEc, lw: 0.65, dash: 1 },
+    row: { fc: C.row, ec: C.rowEc, lw: 0.75, dash: 1 }, out: { fc: C.probs, ec: "#000000", lw: 0.95 },
+    white: { fc: "#ffffff", ec: "#000000", lw: 1.0 }, elided: { fc: C.elBg, ec: C.elEc, lw: 0.72, dash: 1 },
+    bf: { fc: "#e2e8f0", ec: "#334155", lw: 0.9 }
+  };
+  let P = svg, t = 0, R = 1;
+  const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const ease = v => v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2;
+  const raw = (a, b) => ease(clamp((t - a) / (b - a)));          /* transient progress */
+  const seg = (a, b) => raw(a, b) * R;                              /* persistent progress, rewinds at loop end */
+  const bump = (a, b, f) => { f = f || 0.2; const d = (b - a) * f; return Math.min(raw(a, a + d), 1 - raw(b - d, b)); };
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const mix = (a, b, p) => "#" + hex(a).map((v, i) => Math.round(lerp(v, hex(b)[i], p)).toString(16).padStart(2, "0")).join("");
+  const dash = lw => (2.2 * lw * PT).toFixed(1) + " " + (1.6 * lw * PT).toFixed(1);
+  function el(tag, a, par) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a) if (a[k] != null) e.setAttribute(k, a[k]);
+    (par || P).appendChild(e); return e;
+  }
+  function grp(fn) { const e = el("g", {}), prev = P; P = e; fn(); P = prev; return e; }
+  function rich(s, fs, up) {
+    const toks = []; let i = 0, buf = "";
+    while (i < s.length) {
+      const c = s[i];
+      if (c === "_" || c === "^") {
+        if (buf) toks.push([buf, 0]); buf = "";
+        let g; if (s[i + 1] === "{") { const j = s.indexOf("}", i); g = s.slice(i + 2, j); i = j + 1; } else { g = s[i + 1]; i += 2; }
+        toks.push([g, c === "_" ? 1 : -1]);
+      } else { buf += c; i++; }
+    }
+    if (buf) toks.push([buf, 0]);
+    let out = "", cur = 0;
+    toks.forEach(([str, lv]) => {
+      const off = lv === 1 ? fs * 0.3 : lv === -1 ? -fs * 0.36 : 0;
+      const parts = str.match(/[A-Za-z]+|[^A-Za-z]+/g) || [];
+      parts.forEach((p, j) => {
+        const it = !up && /^[A-Za-z]$/.test(p) && !/\/$/.test(parts[j - 1] || "") && !/^\//.test(parts[j + 1] || "");
+        const dy = off - cur; cur = off;
+        out += "<tspan" + (dy ? ' dy="' + dy.toFixed(1) + '"' : "") + (lv ? ' font-size="' + (fs * 0.7).toFixed(1) + '"' : "") +
+          (it ? ' font-style="italic"' : "") + ">" + p + "</tspan>";
+      });
+    });
+    return out;
+  }
+  function box(x, y, w, h, st, r) {
+    const e = el("rect", { x: X(x), y: Y(y + h), width: +(w * S).toFixed(1), height: +(h * S).toFixed(1), rx: r ? r * S : null });
+    sty(e, st); return e;
+  }
+  function sty(e, A, B, p) {
+    if (B === undefined) { B = A; p = 1; }
+    const lw = lerp(A.lw, B.lw, p) + (e.__pop || 0), d = (p < 0.5 ? A : B).dash;
+    e.setAttribute("fill", mix(A.fc, B.fc, p)); e.setAttribute("stroke", mix(A.ec, B.ec, p));
+    e.setAttribute("stroke-width", (lw * PT).toFixed(2)); e.setAttribute("stroke-dasharray", d ? dash(lw) : "none");
+  }
+  const mst = (A, B, p) => ({ fc: mix(A.fc, B.fc, p), ec: mix(A.ec, B.ec, p), lw: lerp(A.lw, B.lw, p), dash: (p < 0.5 ? A : B).dash });
+  function txt(x, y, s, o) {
+    o = o || {}; const fs = (o.size || 7.2) * PT;
+    const e = el("text", {
+      x: X(x), y: Y(y), "font-size": fs.toFixed(1), "text-anchor": o.ha === "left" ? "start" : "middle", "dominant-baseline": "central",
+      fill: o.color || "#000000", "font-weight": o.bold ? "bold" : null, "font-family": o.mono ? "Menlo,Consolas,'DejaVu Sans Mono',monospace" : null
+    });
+    e.innerHTML = o.plain ? s : rich(s, fs, o.up); return e;
+  }
+  function circ(x, y, r, fc, ec, lw, dsh) {
+    return el("circle", { cx: X(x), cy: Y(y), r: r * S, fill: fc, stroke: ec, "stroke-width": (lw * PT).toFixed(2), "stroke-dasharray": dsh ? dash(lw) : null });
+  }
+  function badge(x, y, n) {
+    return grp(() => { circ(x, y, 0.07, "#ffffff", "none", 0); circ(x, y, 0.058, "#3b4958", "#2c3744", 0.65); txt(x, y - 0.004, String(n), { size: 6.6, bold: true, color: "#ffffff", up: true }); });
+  }
+  function sigma(x, y, r, dashed, fs) {
+    const ec = dashed ? C.slate : C.acc;
+    return grp(() => { circ(x, y, r, dashed ? C.elBg : "#ffffff", ec, dashed ? 0.8 : 0.88, dashed); txt(x, y - 0.003, "Σ", { size: fs || 6.3, bold: true, color: ec, up: true }); });
+  }
+  /* growing polyline: set(p) reveals the first p of the path, the arrowhead rides the tip */
+  function arrow(pts, o) {
+    o = o || {}; const lw = o.lw || 0.95, col = o.color || "#000000";
+    const q = pts.map(v => [X(v[0]), Y(v[1])]), L = [0];
+    for (let i = 1; i < q.length; i++) L.push(L[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
+    const tot = L[L.length - 1], HL = (o.ms || 5.2) * 1.9;
+    const path = el("path", { fill: "none", stroke: col, "stroke-width": (lw * PT).toFixed(2), "stroke-dasharray": o.dash ? dash(lw) : null, "stroke-linejoin": "miter" });
+    const head = o.head ? el("polygon", { points: "0,0 " + (-HL) + "," + (HL * 0.42).toFixed(1) + " " + (-HL) + "," + (-HL * 0.42).toFixed(1), fill: col }) : null;
+    function at(d) {
+      let i = 1; while (i < L.length - 1 && L[i] < d) i++;
+      const a = q[i - 1], b = q[i], sl = (L[i] - L[i - 1]) || 1, f = clamp((d - L[i - 1]) / sl);
+      return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), Math.atan2(b[1] - a[1], b[0] - a[0])];
+    }
+    function set(p) {
+      p = clamp(p); const tip = p * tot, end = head ? Math.max(0, tip - HL * 0.85) : tip;
+      let d = "M" + q[0][0] + " " + q[0][1];
+      for (let i = 1; i < q.length && L[i - 1] < end; i++) { const v = L[i] <= end ? q[i] : at(end); d += " L" + v[0].toFixed(1) + " " + v[1].toFixed(1); }
+      path.setAttribute("d", d); path.style.opacity = p > 0.001 ? "" : 0;
+      if (head) { const v = at(tip); head.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ") rotate(" + (v[2] * 180 / Math.PI).toFixed(1) + ")"); head.style.opacity = tip > HL ? "" : 0; }
+    }
+    set(1);
+    return { set, at: p => at(clamp(p) * tot), path, head };
+  }
+  function chip(w, h, st, label, fs) {
+    return grp(() => { sty(el("rect", { x: -w * S / 2, y: -h * S / 2, width: w * S, height: h * S, rx: 4 }), st); if (label) el("text", { "font-size": (fs * PT).toFixed(1), "text-anchor": "middle", "dominant-baseline": "central", "font-weight": "bold" }).innerHTML = rich(label, fs * PT); });
+  }
+  function dot(r, fc) { return circ(0, H, r, fc, "#ffffff", 0.6); }
+  function place(e, a, p, vis) { const v = a.at(p); e.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ")"); e.style.opacity = vis; }
+  const op = (e, v) => { e.style.opacity = v.toFixed(3); };
+  function rectAt(e, x, y, w, h) { e.setAttribute("x", X(x)); e.setAttribute("y", Y(y + h)); e.setAttribute("width", (w * S).toFixed(1)); e.setAttribute("height", (h * S).toFixed(1)); }
+  function bridge(eyebrow, line1, line2) {
+    const scrim = el("rect", { x: X(0.04), y: Y(1.06), width: +(3.25 * S).toFixed(1), height: +(1.01 * S).toFixed(1), rx: 4, fill: "#ffffff" });
+    const card = grp(() => {
+      box(0.38, 0.31, 2.57, 0.60, { fc: C.card, ec: C.acc, lw: 1.05 }, 0.042);
+      box(1.16, 0.735, 1.01, 0.13, { fc: C.hbm, ec: C.acc, lw: 0.65 }, 0.028);
+      txt(1.665, 0.80, eyebrow, { size: 5.1, bold: true, color: C.acc, up: true });
+      txt(1.665, 0.585, line1, { size: 7.0, bold: true, color: "#111827" });
+      txt(1.665, 0.425, line2, { size: 5.75, color: "#475569" });
+    });
+    return (t0, t1) => {
+      const a = raw(t0, t0 + 0.42), b = 1 - raw(t1 - 0.42, t1), v = Math.min(a, b);
+      op(scrim, 0.82 * v); op(card, v);
+      const dy = (1 - a) * 10 - (1 - b) * 6;
+      card.setAttribute("transform", "translate(0 " + dy.toFixed(1) + ")");
+    };
+  }
+  function player(T, RS, phases, render) {
+    const endT = T - RS;
+    const btn = root.querySelector(".krx-btn"), rng = root.querySelector(".krx-range"), cap = root.querySelector(".krx-cap"), bar = root.querySelector(".krx-phases");
+    const chips = phases.map(ph => { const b = document.createElement("button"); b.type = "button"; b.className = "krx-ph"; b.textContent = ph[1]; bar.appendChild(b); b.onclick = () => { now = ph[0] + 0.01; playing = true; icon(); dirty = true; }; return b; });
+    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let now = reduce ? endT : 0, playing = !reduce, last = null, vis = true, dirty = true, curPh = -1;
+    const icon = () => { btn.innerHTML = playing ? "&#10074;&#10074;" : (now >= endT - 0.01 ? "&#8634;" : "&#9654;"); };
+    btn.onclick = () => { if (!playing && now >= endT - 0.01) now = 0; playing = !playing; icon(); dirty = true; };
+    rng.oninput = () => { now = rng.value / 1000 * endT; playing = false; icon(); dirty = true; };
+    if ("IntersectionObserver" in window) new IntersectionObserver(es => { vis = es[0].isIntersecting; }).observe(root);
+    icon();
+    function frame(ts) {
+      if (!root.isConnected) return;
+      if (last !== null && playing && vis) {
+        now += Math.min(0.1, (ts - last) / 1000);
+        if (now >= endT) { now = endT; playing = false; icon(); }
+        dirty = true;
+      }
+      last = ts;
+      if (dirty) {
+        t = now; R = 1; render();
+        rng.value = Math.round(now / endT * 1000);
+        let k = 0; phases.forEach((ph, i) => { if (now >= ph[0]) k = i; });
+        if (k !== curPh) { curPh = k; chips.forEach((c, i) => c.classList.toggle("on", i === k)); cap.innerHTML = phases[k][2]; }
+        dirty = false;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+  /* ---------- FlashAttention figure (coordinates in inches, from fig_opt_materialization.py) ---------- */
+  const W = 3.33, CW = 0.295, CH = 0.182, MX0 = 0.65, IY = 1.41, MY0 = IY + 0.26;
+  const QX = 0.10, QW = 0.42, KY = MY0 + 4 * CH + 0.205, KH = 0.255, B5W = 3 * CW - 0.02, B2X = MX0 + 3 * CW + 0.02;
+  const LSE_X = MX0 + 6 * CW + 0.30, LSE_W = 0.38, LSE_CX = LSE_X + LSE_W / 2, HDR = MY0 + 4 * CH + 0.092;
+  const MXB = 0.63, CWB = 0.225, YSB = 0.465, SHB = 0.175, KYB = 0.745, KHB = 0.27;
+  const OPX = 2.13, OPW = 0.52, OPH = 0.25, YOP = 0.645, OX = 2.77, PWB = 0.23, BY0 = 0.03;
+  const ry = r => MY0 + (3 - r) * CH;
+  txt(W / 2, H - 0.085, "Forward Pass: Unmaterialized SRAM vs. Kept HBM", { size: 8.3, bold: true, up: true });
+  box(0.02, IY, 3.29, 1.58, { fc: "#ffffff", ec: "#000000", lw: 0.95 }, 0.036);
+  /* Q */
+  txt(QX + QW / 2, HDR, "Q", { size: 7.5, bold: true, up: true });
+  const qBox = [], qTx = [];
+  for (let r = 0; r < 4; r++) { qBox.push(box(QX, ry(r), QW, CH, ST.idle)); qTx.push(txt(QX + QW / 2, ry(r) + CH / 2, "q_" + (5 + r), { size: 7.0, color: C.muted })); }
+  el("path", { d: "M" + X(QX + QW) + " " + Y(MY0 + CH / 2) + " L" + X(MX0) + " " + Y(MY0 + CH / 2), stroke: C.acc, "stroke-width": (0.85 * PT).toFixed(2), "stroke-dasharray": dash(0.85), fill: "none" });
+  /* paged K^T blocks */
+  for (const sk of [2, 1]) box(MX0 - 0.026 * sk, KY + 0.026 * sk, B5W, KH, { fc: "#fcf5f4", ec: "#cdb0ac", lw: 0.65, dash: 1 });
+  const b5 = box(MX0, KY, B5W, KH, ST.idle);
+  const b5t = txt(MX0 + B5W / 2, KY + KH / 2, "KV blk 5", { size: 6.5, color: C.muted, up: true });
+  const b5tb = txt(MX0 + B5W / 2, KY + KH / 2, "KV blk 5", { size: 6.5, bold: true, up: true });
+  const b5s = txt(MX0 + B5W / 2, KY + KH / 2, "KV blk 5 (skip)", { size: 6.5, color: C.muted, up: true });
+  const b2a = box(B2X, KY, 2 * CW - 0.01, KH, { fc: C.idle, ec: "none", lw: 0 });
+  const b2b = box(B2X + 2 * CW - 0.01, KY, CW - 0.01, KH, { fc: C.idle, ec: "none", lw: 0 });
+  const b2o = box(B2X, KY, 3 * CW - 0.02, KH, { fc: "none", ec: C.idleEc, lw: 0.8, dash: 1 });
+  b2o.setAttribute("fill", "none");
+  const ticks = []; for (const [y0, y1] of [[KY, KY + 0.05], [KY + KH - 0.05, KY + KH]]) ticks.push(el("path", { d: "M" + X(B2X + CW - 0.01) + " " + Y(y0) + " V" + Y(y1), stroke: "#000000", "stroke-width": (0.7 * PT).toFixed(2) }));
+  el("path", { d: "M" + X(B2X + 2 * CW - 0.01) + " " + Y(KY) + " V" + Y(KY + KH), stroke: C.slate, "stroke-width": (0.75 * PT).toFixed(2), "stroke-dasharray": dash(0.75) });
+  const b2t = txt(B2X + CW - 0.01, KY + KH / 2, "KV blk 2", { size: 6.7, color: C.muted, up: true });
+  const b2tb = txt(B2X + CW - 0.01, KY + KH / 2, "KV blk 2", { size: 6.7, bold: true, up: true });
+  const b2s = txt(B2X + 2.5 * CW - 0.015, KY + KH / 2, "skip", { size: 5.9, color: C.muted, up: true });
+  const kTx = [];
+  for (let c = 0; c < 6; c++) kTx.push([txt(MX0 + (c + 0.5) * CW, HDR, "k_" + (3 + c) + "^T", { size: 6.4, color: C.muted }), txt(MX0 + (c + 0.5) * CW, HDR, "k_" + (3 + c) + "^T", { size: 6.4, bold: true })]);
+  /* score grid: static SRAM base + live overlays computed while the tile covers them */
+  const live = [];
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) {
+    const cx = MX0 + c * CW;
+    if (3 + c > 5 + r) { box(cx, ry(r), CW, CH, { fc: C.mask, ec: C.maskEc, lw: 0.65 }); txt(cx + CW / 2, ry(r) + CH / 2, "-∞", { size: 6.5, color: "#6b5a2e", up: true }); continue; }
+    box(cx, ry(r), CW, CH, ST.sram);
+    const g = grp(() => { box(cx, ry(r), CW, CH, r === 3 ? { fc: C.row, ec: C.rowEc, lw: 0.75, dash: 1 } : { fc: C.row, ec: C.sramEc, lw: 0.65, dash: 1 }); if (r === 3) txt(cx + CW / 2, ry(r) + CH / 2, "s_{8," + (3 + c) + "}", { size: 6.5, color: "#334155" }); });
+    live.push({ g, r, c });
+  }
+  const pill = box(MX0 + 0.06, MY0 + 1.62 * CH, 3 * CW - 0.12, 0.195, { fc: C.sram, ec: "none", lw: 0 }, 0.01);
+  txt(MX0 + 1.5 * CW, MY0 + 2.12 * CH, "SRAM (not in HBM)", { size: 6.4, color: C.sramTx, up: true });
+  const target = [3, 4].map(c => grp(() => { box(MX0 + c * CW, MY0, CW, CH, { fc: C.probs, ec: "#000000", lw: 1.0, dash: 1 }); txt(MX0 + (c + 0.5) * CW, MY0 + CH / 2, "s_{8," + (3 + c) + "}", { size: 6.8, bold: true }); }));
+  /* moving SRAM tile */
+  const tile = el("rect", { y: Y(MY0 + 4 * CH) - 3, width: (3 * CW * S).toFixed(1), height: (4 * CH * S + 6).toFixed(1), rx: 4, fill: "none", stroke: "#2563b8", "stroke-width": (1.5 * PT).toFixed(2) });
+  /* online block reduction */
+  const yRed = IY + 0.112, xr1 = MX0 + 1.5 * CW, xr2 = MX0 + 4.5 * CW;
+  const dots3 = txt(MX0 + 0.04, yRed, "⋯", { size: 7.5, bold: true, color: C.acc, up: true });
+  const pre = arrow([[MX0 + 0.14, yRed], [xr1 - 0.052, yRed]], { head: 1, lw: 0.85, dash: 1, color: C.acc, ms: 4.5 });
+  const fan = [];
+  for (let c = 0; c < 6; c++) { const xr = c < 3 ? xr1 : xr2; fan.push(arrow([[MX0 + (c + 0.5) * CW, MY0], [xr + ((c % 3) - 1) * 0.024, yRed + 0.046]], { lw: 0.82, color: C.acc })); }
+  const s1 = sigma(xr1, yRed, 0.05), s2 = sigma(xr2, yRed, 0.05);
+  const a12 = arrow([[xr1 + 0.052, yRed], [xr2 - 0.052, yRed]], { head: 1, lw: 0.92, color: C.acc, ms: 4.8 });
+  const xTurn = MX0 + 6 * CW + 0.12;
+  const a2l = arrow([[xr2 + 0.052, yRed], [xTurn, yRed], [xTurn, MY0 + CH / 2], [LSE_X, MY0 + CH / 2]], { head: 1, lw: 0.95, color: C.acc, ms: 5.0 });
+  const redDot = dot(0.03, C.acc), midDot = dot(0.028, C.acc), preDot = dot(0.026, C.acc);
+  /* kept lse column */
+  const lseHdr = grp(() => { badge(2.74, KY + KH / 2 + 0.015, 1); txt(2.85, KY + KH / 2 + 0.015, "lse", { ha: "left", size: 7.5, mono: true, bold: true, plain: true }); txt(LSE_CX, HDR, "log Σe^s", { size: 6.9, bold: true }); });
+  const lBox = [], lTx = [];
+  for (let r = 0; r < 4; r++) { lBox.push(box(LSE_X, ry(r), LSE_W, CH, ST.ghost)); lTx.push(txt(LSE_CX, ry(r) + CH / 2, "l_" + (5 + r), { size: 7.0, color: C.muted })); }
+  /* bottom panel */
+  const bot = grp(() => {
+    box(0.02, BY0, 3.29, 1.24, { fc: "#ffffff", ec: "#000000", lw: 0.95 }, 0.036);
+  });
+  const hdrBF = grp(() => {
+    txt(0.22, 1.15, "Without l_8: Full-Row Replay", { ha: "left", size: 7.2, bold: true });
+  });
+  let nnSw;
+  const hdrNN = grp(() => {
+    txt(0.22, 1.15, "NNceptor Slice (fp32)", { ha: "left", size: 7.25, bold: true, up: true });
+    nnSw = box(1.68, 1.105, 0.11, 0.088, { fc: C.hbm, ec: "#000000", lw: 0.9 }); txt(1.825, 1.15, "kept", { ha: "left", size: 5.7, bold: true, up: true });
+    box(2.22, 1.105, 0.11, 0.088, { fc: C.idle, ec: C.idleEc, lw: 0.8, dash: 1 }); txt(2.365, 1.15, "skipped", { ha: "left", size: 5.7, bold: true, color: C.muted, up: true });
+  });
+  const aQ = arrow([[0.15, MY0], [0.15, YSB], [0.21, YSB]], { head: 1, lw: 1.0 });
+  const bdg2 = badge(0.15, 0.86, 2);
+  let q8Rect;
+  const q8b = grp(() => { q8Rect = box(0.21, YSB - SHB / 2, 0.31, SHB, ST.bf); txt(0.365, YSB, "q_8", { size: 6.8, bold: true }); });
+  const aQS = arrow([[0.52, YSB], [MXB, YSB]], { head: 1, lw: 0.9, ms: 4.5 });
+  const sqrt = txt(0.555, 0.65, "·/√d_k", { size: 5.8, bold: true, color: "#1e293b" });
+  const kLbl = ["k_3^T", "⋯", "k_5^T", "k_6^T", "k_7^T", "k_8^T"], sLbl = ["s_{8,3}", "⋯", "s_{8,5}", "s_{8,6}", "s_{8,7}", "s_{8,8}"];
+  const deco = grp(() => { for (const sk of [2, 1]) box(MXB - 0.02 * sk, KYB + 0.02 * sk, 3 * CWB, KHB, { fc: "#fcf5f4", ec: "#cdb0ac", lw: 0.6, dash: 1 }); });
+  const SKIP = [0, 1, 2, 5];
+  const skipCols = SKIP.map(c => grp(() => {
+    const cx = MXB + c * CWB, xm = cx + CWB / 2;
+    box(cx, KYB, CWB, KHB, ST.idle); txt(xm, KYB + KHB / 2, kLbl[c], { size: 5.8, color: C.muted });
+    arrow([[xm, KYB], [xm, YSB + SHB / 2]], { head: 1, lw: 0.7, dash: 1, color: C.elEc, ms: 3.8 });
+    box(cx, YSB - SHB / 2, CWB, SHB, ST.elided); txt(xm, YSB, sLbl[c], { size: 5.7, color: C.muted });
+  }));
+  /* solid per-column work: all six columns in the brute-force stage, only k_6, k_7 survive and turn pink in stage 3 */
+  const colG = [], kDown = [], sAct = [], kBar = [], kRect = [];
+  for (let c = 0; c < 6; c++) {
+    const cx = MXB + c * CWB, xm = cx + CWB / 2;
+    colG.push(grp(() => {
+      kBar.push(grp(() => { kRect.push(box(cx, KYB, CWB, KHB, ST.bf)); txt(xm, KYB + KHB / 2, kLbl[c], { size: 6.1, bold: true }); }));
+      kDown.push(arrow([[xm, KYB], [xm, YSB + SHB / 2]], { head: 1, lw: 0.92, ms: 4.3 }));
+      sAct.push(grp(() => { box(cx, YSB - SHB / 2, CWB, SHB, ST.white); txt(xm, YSB, sLbl[c], { size: 6.1, bold: true }); }));
+    }));
+  }
+  /* K slots flying from both KV blocks down to the reconstruction (neutral slate during brute force) */
+  const fly = kLbl.map(l => grp(() => { el("rect", { fill: ST.bf.fc, stroke: ST.bf.ec, "stroke-width": (ST.bf.lw * PT).toFixed(2) }); txt(0, 0, l, { size: 6.1, bold: true }); }));
+  const knock = el("path", { d: "M" + X(MXB + 5.5 * CWB - 0.025) + " " + Y(YOP) + " H" + X(MXB + 5.5 * CWB + 0.025), stroke: "#ffffff", "stroke-width": 8 });
+  const aSX = arrow([[MXB + 5 * CWB, YSB + SHB / 2], [MXB + 5 * CWB, YOP], [OPX, YOP]], { head: 1, lw: 0.95, ms: 4.8 });
+  const opBox = box(OPX, YOP - OPH / 2, OPW, OPH, { fc: C.card, ec: "#000000", lw: 0.92 }, 0.02);
+  const opL = txt(OPX + OPW / 2, YOP, "exp(s − l)", { size: 6.5 }), opL8 = txt(OPX + OPW / 2, YOP, "exp(s − l_8)", { size: 6.5 });
+  const aL = arrow([[LSE_CX, MY0], [LSE_CX, 0.955], [OPX + OPW / 2, 0.955], [OPX + OPW / 2, YOP + OPH / 2]], { head: 1, lw: 1.0 });
+  const lChip = grp(() => { el("rect", { x: -17, y: -12, width: 34, height: 24, rx: 4, fill: C.hbm, stroke: "#000000", "stroke-width": 2.4 }); el("text", { "font-size": 18, "text-anchor": "middle", "dominant-baseline": "central", "font-weight": "bold" }).innerHTML = rich("l_8", 18); });
+  /* brute-force full-row reduction: solid while it runs, dashed once the kept l_8 makes it unnecessary */
+  const yn = BY0 + 0.138, xn = MXB + 3 * CWB, xT = (xn + OPX + OPW / 2) / 2 + 0.06;
+  const fanPts = c => [[MXB + (c + 0.5) * CWB, YSB - SHB / 2], [xn + (c - 2.5) * 0.015, yn + 0.048]];
+  const sumPts = [[xn + 0.049, yn], [OPX + OPW / 2, yn], [OPX + OPW / 2, YOP - OPH / 2]];
+  let bfOffT;
+  const bfOff = grp(() => {
+    for (let c = 0; c < 6; c++) arrow(fanPts(c), { lw: 0.72, dash: 1, color: C.slate });
+    sigma(xn, yn, 0.048, true, 5.8);
+    arrow(sumPts, { head: 1, lw: 0.82, dash: 1, color: C.slate, ms: 4.6 });
+    bfOffT = txt(xT, yn + 0.075, "log Σe^s (skip)", { size: 5.5, color: "#475569" });
+  });
+  let bfFan = [], bfS, bfA, bfT;
+  const bfOn = grp(() => {
+    bfFan = [0, 1, 2, 3, 4, 5].map(c => arrow(fanPts(c), { lw: 0.8, color: C.acc }));
+    bfS = sigma(xn, yn, 0.048, false, 5.8);
+    bfA = arrow(sumPts, { head: 1, lw: 0.92, color: C.acc, ms: 4.6 });
+    bfT = txt(xT, yn + 0.075, "log Σe^s (full row)", { size: 5.5, bold: true, color: C.acc });
+  });
+  const bfDots = [0, 1, 2, 3, 4, 5].map(() => dot(0.022, C.acc));
+  const bfChip = chip(0.17, 0.12, ST.bf, "l_8", 5.6);
+  const mrgDots = SKIP.map(() => chip(0.095, 0.075, ST.kept));
+  const mrgChip = chip(0.17, 0.12, ST.kept, "l_8", 5.6);
+  /* output */
+  const aP = arrow([[OPX + OPW, YOP], [OX, YOP]], { head: 1, lw: 0.95, ms: 4.8 });
+  const pBox = [], pTx = [];
+  for (let i = 0; i < 2; i++) { pBox.push(box(OX + i * PWB, YOP - SHB / 2, PWB, SHB, ST.white)); pTx.push(txt(OX + (i + 0.5) * PWB, YOP, "p_{8," + (6 + i) + "}", { size: 6.5, bold: true })); }
+  const br = bridge("WITH NNCEPTOR", "Reuse kept l_8 from HBM", "all keys are already summarized in l_8");
+  /* ---------- timeline ---------- */
+  const D0 = [1.0, 2.7];                                       /* tile dwell start per KV block */
+  function render() {
+    /* tile sweep: enter block 5, slide to block 2, leave */
+    const slide = seg(2.15, 2.65);
+    tile.setAttribute("x", (X(MX0 + slide * 3 * CW)).toFixed(1));
+    op(tile, raw(0.5, 0.9) * (1 - raw(3.8, 4.3)));
+    const blkOn = [bump(0.6, 2.4, 0.15), bump(2.3, 4.0, 0.15)];
+    live.forEach(o => {
+      const b = o.c < 3 ? 0 : 1, d = D0[b] + 0.13 * (o.c % 3) + 0.05 * (3 - o.r);
+      op(o.g, raw(d, d + 0.3) * (1 - raw(b ? 4.0 : 2.3, b ? 4.6 : 2.9)));
+    });
+    sty(pill, { fc: C.sram, ec: "none", lw: 0 }, { fc: C.row, ec: "none", lw: 0 }, raw(1.1, 1.5) * (1 - raw(2.3, 2.9)));
+    /* stage 2: full-row replay (5.3..10.6) -> hold -> transition card (11.3..13.45) -> l_8 drops (13.35..14.45) -> skipped keys sweep into Σ and merge into l_8 (14.4..16.5) -> p_8,6, p_8,7 */
+    const keys = seg(6.85, 7.15);
+    const nn = seg(11.3, 12.0), nOut = 1 - clamp(2 * nn), nIn = clamp(2 * nn - 1);            /* header swap during transition beat */
+    const drop = seg(14.35, 14.75), dOut = 1 - clamp(2 * drop), dIn = clamp(2 * drop - 1);    /* exp(s - l) -> exp(s - l_8) on l_8 arrival */
+    const colRow = seg(15.65, 16.55);                                                         /* bottom log Σe^s dissolves as merged l_8 sweeps up into exp(s - l_8) */
+    const col = seg(14.6, 16.1), cOut = 1 - clamp(2 * col), cIn = clamp(2 * col - 1);         /* top KV blocks & kept slice bloom */
+    const b5k = Math.max(blkOn[0], keys * (1 - col));
+    if (blkOn[0] > 0.001) sty(b5, ST.idle, ST.kept, blkOn[0]);
+    else sty(b5, ST.idle, ST.bf, keys * (1 - col));
+    op(b5t, (1 - b5k) * cOut); op(b5tb, b5k * cOut); op(b5s, cIn);
+    const b2k = Math.max(blkOn[1], keys);
+    if (blkOn[1] > 0.001) {
+      sty(b2a, { fc: C.idle, ec: "none", lw: 0 }, { fc: C.hbm, ec: "none", lw: 0 }, blkOn[1]);
+      sty(b2b, { fc: C.idle, ec: "none", lw: 0 }, { fc: C.hbm, ec: "none", lw: 0 }, blkOn[1]);
+    } else {
+      sty(b2a, { fc: C.idle, ec: "none", lw: 0 }, { fc: mix(ST.bf.fc, C.hbm, col), ec: "none", lw: 0 }, keys);
+      sty(b2b, { fc: C.idle, ec: "none", lw: 0 }, { fc: ST.bf.fc, ec: "none", lw: 0 }, keys * (1 - col));
+    }
+    sty(b2o, { fc: C.idle, ec: C.idleEc, lw: 0.8, dash: 1 }, { fc: C.idle, ec: "#000000", lw: 0.95 }, b2k); b2o.setAttribute("fill", "none");
+    ticks.forEach(e => e.setAttribute("stroke", mix(C.idleEc, "#000000", b2k))); op(b2t, 1 - b2k); op(b2tb, b2k); op(b2s, col);
+    kTx.forEach((k, c) => { const p = c === 3 || c === 4 ? keys : keys * (1 - col); op(k[0], 1 - p); op(k[1], p); });
+    /* online reduction */
+    op(dots3, seg(1.3, 1.6)); pre.set(seg(1.4, 1.9)); place(preDot, pre, raw(1.4, 1.95), bump(1.4, 1.95));
+    fan.forEach((f, c) => f.set(seg(c < 3 ? 1.55 : 3.2, c < 3 ? 1.95 : 3.6)));
+    const pop1 = seg(1.9, 2.15), pop2 = seg(3.55, 3.8);
+    op(s1, pop1); op(s2, pop2);
+    a12.set(seg(2.2, 2.75)); a2l.set(seg(3.85, 4.6));
+    place(midDot, a12, raw(2.2, 2.8), bump(2.2, 2.85)); place(redDot, a2l, raw(3.85, 4.65), bump(3.85, 4.7));
+    /* latch l_8 (and the other rows' lse); l_8 pulses again when NNceptor selects it */
+    const latch = seg(4.5, 4.85), ring = bump(4.5, 5.1, 0.3), nnRing = bump(11.6, 13.0, 0.25);
+    lBox.forEach((b, r) => { b.__pop = (ring + (r === 3 ? nnRing * 1.15 : 0)) * 0.9; sty(b, ST.ghost, r === 3 ? ST.kept : mst(ST.kept, ST.idle, nn), latch); });
+    lTx.forEach((e, r) => { e.setAttribute("fill", r === 3 ? mix(C.muted, "#000000", latch) : C.muted); e.setAttribute("font-weight", r === 3 && latch > 0.5 ? "bold" : "normal"); op(e, 0.35 + 0.65 * latch); });
+    op(lseHdr, seg(4.6, 5.0));
+    /* 2. brute force: q_8 against every key, then the full-row log-sum-exp producing slate l_8 */
+    const sel = seg(5.4, 5.9), botOn = seg(5.3, 5.7);
+    qBox.forEach((b, r) => sty(b, ST.idle, r === 3 ? mst(ST.bf, ST.kept, col) : ST.idle, r === 3 ? sel : 0));
+    qTx[3].setAttribute("fill", mix(C.muted, "#000000", sel)); qTx[3].setAttribute("font-weight", sel > 0.5 ? "bold" : "normal");
+    op(bot, 0.22 + 0.78 * botOn);
+    op(hdrBF, botOn * nOut); op(hdrNN, nIn);
+    nnSw.__pop = bump(11.8, 12.8, 0.3) * 0.9; sty(nnSw, { fc: C.hbm, ec: "#000000", lw: 0.9 });
+    target.forEach(g => op(g, seg(5.5, 5.9)));
+    aQ.set(seg(6.0, 6.9)); op(q8b, seg(6.75, 7.0)); sty(q8Rect, ST.bf, ST.kept, col);
+    aQS.set(seg(7.05, 7.4)); op(sqrt, seg(7.1, 7.4));
+    op(deco, seg(7.3, 7.7));
+    fly.forEach((g, c) => {
+      const p = raw(6.95 + 0.08 * c, 7.75 + 0.08 * c);
+      const x0 = c < 3 ? MX0 + c * (CW - 0.007) : B2X + (c - 3) * (CW - 0.005);
+      const x = lerp(x0, MXB + c * CWB, p), y = lerp(KY, KYB, p), w = lerp(CW - 0.01, CWB, p), h = lerp(KH, KHB, p);
+      rectAt(g.firstChild, x, y, w, h); g.lastChild.setAttribute("x", X(x + w / 2)); g.lastChild.setAttribute("y", Y(y + h / 2));
+      op(g, p > 0 && p < 1 ? R * Math.min(1, p * 6) : 0); op(kBar[c], seg(7.7 + 0.08 * c, 7.85 + 0.08 * c));
+    });
+    kDown.forEach((a, c) => a.set(seg(7.95 + 0.05 * c, 8.3 + 0.05 * c)));
+    sAct.forEach((g, c) => op(g, seg(8.25 + 0.05 * c, 8.55 + 0.05 * c)));
+    /* stage 3 merge: each unneeded key sends a chip down through its column into Σ, dissolving to dashed behind it */
+    colG.forEach((g, c) => {
+      const idx = SKIP.indexOf(c);
+      if (idx < 0) { op(g, 1); return; }
+      const ts = 14.5 + 0.14 * idx;
+      const p = seg(ts, ts + 0.72);
+      op(g, 1 - p); op(skipCols[idx], p);
+      const pm = raw(ts, ts + 0.78);
+      if (pm <= 0 || pm >= 1) op(mrgDots[idx], 0);
+      else {
+        const a = pm < 0.45 ? kDown[c] : bfFan[c], f = pm < 0.45 ? pm / 0.45 : (pm - 0.45) / 0.55;
+        place(mrgDots[idx], a, f, R * Math.min(1, pm * 7) * Math.min(1, (1 - pm) * 5));
+      }
+    });
+    [3, 4].forEach(c => sty(kRect[c], ST.bf, ST.kept, col));
+    opBox.__pop = (bump(14.35, 14.9, 0.3) + bump(16.15, 16.75, 0.3)) * 0.9;
+    sty(opBox, { fc: C.card, ec: "#000000", lw: 0.92 });
+    op(opBox, seg(8.5, 8.8)); op(opL, seg(8.5, 8.8) * dOut); op(opL8, dIn);
+    aSX.set(seg(8.7, 9.2)); op(knock, aSX.path.style.opacity === "0" ? 0 : 1);
+    bfFan.forEach(a => a.set(seg(8.9, 9.3)));
+    bfDots.forEach((d, i) => place(d, bfFan[i], raw(9.3, 9.75), bump(9.3, 9.8)));
+    op(bfS, seg(9.25, 9.5)); bfA.set(seg(9.5, 10.0));
+    const rOut = 1 - clamp(2 * colRow), rIn = clamp(2 * colRow - 1);
+    op(bfT, seg(9.6, 10.0) * rOut); op(bfOffT, rIn);
+    place(bfChip, bfA, raw(9.9, 10.6), bump(9.88, 10.65, 0.14) * R);
+    /* merged l_8 chip rises from Σ into exp(s - l_8) to fuse with the kept HBM l_8 */
+    place(mrgChip, bfA, raw(15.45, 16.3), bump(15.42, 16.38, 0.14) * R);
+    /* 3. NNceptor transition card -> l_8 drops -> unneeded keys merge into l_8 -> p_8,6, p_8,7 */
+    br(11.3, 13.45);
+    op(bdg2, seg(13.2, 13.5));
+    aL.set(seg(13.35, 14.45)); place(lChip, aL, raw(13.35, 14.45), bump(13.3, 14.6, 0.12) * R);
+    op(bfOn, 1 - colRow); op(bfOff, colRow);
+    aP.set(seg(16.6, 17.0));
+    const pf = seg(17.0, 17.5);
+    pBox.forEach(b => sty(b, ST.white, ST.out, pf)); pBox.forEach(b => op(b, seg(16.85, 17.1))); pTx.forEach(e => op(e, seg(16.85, 17.1)));
+  }
+  player(18.6, 0.8, [
+    [0, "1. Forward pass", "FlashAttention-2 streams paged KV blocks through an SRAM tile. The scores <i>s</i><sub>8,<i>j</i></sub> exist only on-chip; the online Σ chain leaves one scalar <i>l</i><sub>8</sub> per query and head in HBM."],
+    [5.3, "2. Without l₈", "Without <i>l</i><sub>8</sub>, two probabilities cost the whole row: <i>q</i><sub>8</sub> is re-scored against every key <i>k</i><sub>3</sub>…<i>k</i><sub>8</sub> in both KV blocks, and the full-row log Σ<i>e</i><sup><i>s</i></sup> must run just to produce <i>l</i><sub>8</sub>."],
+    [11.3, "3. NNceptor slice", "NNceptor reuses the kept <i>l</i><sub>8</sub> from HBM. Because the other keys and row sum are already summarized inside <i>l</i><sub>8</sub>, they fold into it and drop out (dashed), leaving only <i>k</i><sub>6</sub>, <i>k</i><sub>7</sub> to produce <i>p</i><sub>8,6</sub>, <i>p</i><sub>8,7</sub> in fp32."]
+  ], render);
+})();
+</script>
+</div>

@@ -1,0 +1,296 @@
+<div class="krx" id="krx-flashx">
+<style>
+.krx{--bar:#faf8f4;--rule:#d6d3cb;--ink:#27272a;--muted:#6b7280;--acc:#1f5aa6;--chip:#ffffff;margin:1.4em auto 1.5em;max-width:640px;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--bar);font-family:Arial,Helvetica,sans-serif}
+[data-md-color-scheme="slate"] .krx{--bar:#1f222a;--rule:#3a3f4b;--ink:#e5e7eb;--muted:#9ca3af;--acc:#7fb0e6;--chip:#2a2e38}
+.krx-stage{background:#ffffff;padding:6px 8px 4px}
+.krx-stage svg{display:block;width:100%;height:auto;font-family:Arial,Helvetica,sans-serif}
+.krx-bar{display:flex;align-items:center;gap:10px;padding:7px 10px 3px;border-top:1px solid var(--rule)}
+.krx-btn{flex:none;width:32px;height:26px;border:1px solid var(--rule);border-radius:4px;background:var(--chip);color:var(--ink);cursor:pointer;font-size:12px;line-height:1;padding:0}
+.krx-range{flex:1;min-width:0;margin:0;accent-color:var(--acc);cursor:pointer}
+.krx-phases{display:flex;flex-wrap:wrap;gap:4px;padding:3px 10px 2px}
+.krx-ph{border:1px solid var(--rule);background:var(--chip);color:var(--muted);border-radius:3px;padding:2px 8px;font-size:11.5px;font-family:inherit;cursor:pointer}
+.krx-ph.on{background:var(--acc);border-color:var(--acc);color:#ffffff}
+[data-md-color-scheme="slate"] .krx-ph.on{color:#111318}
+.krx-cap{padding:4px 12px 9px;font-size:12.5px;line-height:1.45;color:var(--ink);min-height:2.9em}
+</style>
+<div class="krx-stage"><svg viewBox="0 0 666 632" role="img" aria-label="Animated attention example on Llama-3.3-70B: module hooks see only the attention output; kernel probs reveal BOS attention sinks across 80 layers and retrieval head L18 H4 attending 74.2 percent to the buried code 4190"></svg></div>
+<div class="krx-bar"><button class="krx-btn" type="button" aria-label="Play or pause">&#10074;&#10074;</button><input class="krx-range" type="range" min="0" max="1000" value="0" aria-label="Animation time"></div>
+<div class="krx-phases"></div>
+<div class="krx-cap"></div>
+<script>
+(function () {
+  const root = document.getElementById("krx-flashx");
+  if (!root) return;
+  /* ---------- shared engine (identical in the three kernel figures) ---------- */
+  const svg = root.querySelector("svg"), NS = "http://www.w3.org/2000/svg";
+  const H = 3.16, S = 200, PT = S / 72;
+  const X = x => +(x * S).toFixed(1), Y = y => +((H - y) * S).toFixed(1);
+  const C = {
+    hbm: "#f4d1ce", idle: "#fdedeb", idleEc: "#b88b86", sram: "#ebf3fc", row: "#dbeafe", sramEc: "#7c96b6",
+    rowEc: "#5b7ba3", probs: "#b8d1ed", mask: "#fdf3cf", maskEc: "#b8a368", card: "#faf8f4", muted: "#525c6a",
+    acc: "#92400e", elEc: "#8b98a9", elBg: "#f8fafc", slate: "#64748b", sramTx: "#3b526e", ghost: "#d4d4d8"
+  };
+  const ST = {
+    idle: { fc: C.idle, ec: C.idleEc, lw: 0.72, dash: 1 }, kept: { fc: C.hbm, ec: "#000000", lw: 0.95 },
+    ghost: { fc: "#ffffff", ec: C.ghost, lw: 0.65, dash: 1 }, sram: { fc: C.sram, ec: C.sramEc, lw: 0.65, dash: 1 },
+    row: { fc: C.row, ec: C.rowEc, lw: 0.75, dash: 1 }, out: { fc: C.probs, ec: "#000000", lw: 0.95 },
+    white: { fc: "#ffffff", ec: "#000000", lw: 1.0 }, elided: { fc: C.elBg, ec: C.elEc, lw: 0.72, dash: 1 },
+    bf: { fc: "#e2e8f0", ec: "#334155", lw: 0.9 }
+  };
+  let P = svg, t = 0, R = 1;
+  const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const ease = v => v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2;
+  const raw = (a, b) => ease(clamp((t - a) / (b - a)));          /* transient progress */
+  const seg = (a, b) => raw(a, b) * R;                              /* persistent progress, rewinds at loop end */
+  const bump = (a, b, f) => { f = f || 0.2; const d = (b - a) * f; return Math.min(raw(a, a + d), 1 - raw(b - d, b)); };
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const mix = (a, b, p) => "#" + hex(a).map((v, i) => Math.round(lerp(v, hex(b)[i], p)).toString(16).padStart(2, "0")).join("");
+  const dash = lw => (2.2 * lw * PT).toFixed(1) + " " + (1.6 * lw * PT).toFixed(1);
+  function el(tag, a, par) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a) if (a[k] != null) e.setAttribute(k, a[k]);
+    (par || P).appendChild(e); return e;
+  }
+  function grp(fn) { const e = el("g", {}), prev = P; P = e; fn(); P = prev; return e; }
+  function rich(s, fs, up) {
+    const toks = []; let i = 0, buf = "";
+    while (i < s.length) {
+      const c = s[i];
+      if (c === "_" || c === "^") {
+        if (buf) toks.push([buf, 0]); buf = "";
+        let g; if (s[i + 1] === "{") { const j = s.indexOf("}", i); g = s.slice(i + 2, j); i = j + 1; } else { g = s[i + 1]; i += 2; }
+        toks.push([g, c === "_" ? 1 : -1]);
+      } else { buf += c; i++; }
+    }
+    if (buf) toks.push([buf, 0]);
+    let out = "", cur = 0;
+    toks.forEach(([str, lv]) => {
+      const off = lv === 1 ? fs * 0.3 : lv === -1 ? -fs * 0.36 : 0;
+      const parts = str.match(/[A-Za-z]+|[^A-Za-z]+/g) || [];
+      parts.forEach((p, j) => {
+        const it = !up && /^[A-Za-z]$/.test(p) && !/\/$/.test(parts[j - 1] || "") && !/^\//.test(parts[j + 1] || "");
+        const dy = off - cur; cur = off;
+        out += "<tspan" + (dy ? ' dy="' + dy.toFixed(1) + '"' : "") + (lv ? ' font-size="' + (fs * 0.7).toFixed(1) + '"' : "") +
+          (it ? ' font-style="italic"' : "") + ">" + p + "</tspan>";
+      });
+    });
+    return out;
+  }
+  function box(x, y, w, h, st, r) {
+    const e = el("rect", { x: X(x), y: Y(y + h), width: +(w * S).toFixed(1), height: +(h * S).toFixed(1), rx: r ? r * S : null });
+    sty(e, st); return e;
+  }
+  function sty(e, A, B, p) {
+    if (B === undefined) { B = A; p = 1; }
+    const lw = lerp(A.lw, B.lw, p) + (e.__pop || 0), d = (p < 0.5 ? A : B).dash;
+    e.setAttribute("fill", mix(A.fc, B.fc, p)); e.setAttribute("stroke", mix(A.ec, B.ec, p));
+    e.setAttribute("stroke-width", (lw * PT).toFixed(2)); e.setAttribute("stroke-dasharray", d ? dash(lw) : "none");
+  }
+  const mst = (A, B, p) => ({ fc: mix(A.fc, B.fc, p), ec: mix(A.ec, B.ec, p), lw: lerp(A.lw, B.lw, p), dash: (p < 0.5 ? A : B).dash });
+  function txt(x, y, s, o) {
+    o = o || {}; const fs = (o.size || 7.2) * PT;
+    const e = el("text", {
+      x: X(x), y: Y(y), "font-size": fs.toFixed(1), "text-anchor": o.ha === "left" ? "start" : "middle", "dominant-baseline": "central",
+      fill: o.color || "#000000", "font-weight": o.bold ? "bold" : null, "font-family": o.mono ? "Menlo,Consolas,'DejaVu Sans Mono',monospace" : null
+    });
+    e.innerHTML = o.plain ? s : rich(s, fs, o.up); return e;
+  }
+  function circ(x, y, r, fc, ec, lw, dsh) {
+    return el("circle", { cx: X(x), cy: Y(y), r: r * S, fill: fc, stroke: ec, "stroke-width": (lw * PT).toFixed(2), "stroke-dasharray": dsh ? dash(lw) : null });
+  }
+  function badge(x, y, n) {
+    return grp(() => { circ(x, y, 0.07, "#ffffff", "none", 0); circ(x, y, 0.058, "#3b4958", "#2c3744", 0.65); txt(x, y - 0.004, String(n), { size: 6.6, bold: true, color: "#ffffff", up: true }); });
+  }
+  function sigma(x, y, r, dashed, fs) {
+    const ec = dashed ? C.slate : C.acc;
+    return grp(() => { circ(x, y, r, dashed ? C.elBg : "#ffffff", ec, dashed ? 0.8 : 0.88, dashed); txt(x, y - 0.003, "Σ", { size: fs || 6.3, bold: true, color: ec, up: true }); });
+  }
+  /* growing polyline: set(p) reveals the first p of the path, the arrowhead rides the tip */
+  function arrow(pts, o) {
+    o = o || {}; const lw = o.lw || 0.95, col = o.color || "#000000";
+    const q = pts.map(v => [X(v[0]), Y(v[1])]), L = [0];
+    for (let i = 1; i < q.length; i++) L.push(L[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
+    const tot = L[L.length - 1], HL = (o.ms || 5.2) * 1.9;
+    const path = el("path", { fill: "none", stroke: col, "stroke-width": (lw * PT).toFixed(2), "stroke-dasharray": o.dash ? dash(lw) : null, "stroke-linejoin": "miter" });
+    const head = o.head ? el("polygon", { points: "0,0 " + (-HL) + "," + (HL * 0.42).toFixed(1) + " " + (-HL) + "," + (-HL * 0.42).toFixed(1), fill: col }) : null;
+    function at(d) {
+      let i = 1; while (i < L.length - 1 && L[i] < d) i++;
+      const a = q[i - 1], b = q[i], sl = (L[i] - L[i - 1]) || 1, f = clamp((d - L[i - 1]) / sl);
+      return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), Math.atan2(b[1] - a[1], b[0] - a[0])];
+    }
+    function set(p) {
+      p = clamp(p); const tip = p * tot, end = head ? Math.max(0, tip - HL * 0.85) : tip;
+      let d = "M" + q[0][0] + " " + q[0][1];
+      for (let i = 1; i < q.length && L[i - 1] < end; i++) { const v = L[i] <= end ? q[i] : at(end); d += " L" + v[0].toFixed(1) + " " + v[1].toFixed(1); }
+      path.setAttribute("d", d); path.style.opacity = p > 0.001 ? "" : 0;
+      if (head) { const v = at(tip); head.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ") rotate(" + (v[2] * 180 / Math.PI).toFixed(1) + ")"); head.style.opacity = tip > HL ? "" : 0; }
+    }
+    set(1);
+    return { set, at: p => at(clamp(p) * tot), path, head };
+  }
+  function chip(w, h, st, label, fs) {
+    return grp(() => { sty(el("rect", { x: -w * S / 2, y: -h * S / 2, width: w * S, height: h * S, rx: 4 }), st); if (label) el("text", { "font-size": (fs * PT).toFixed(1), "text-anchor": "middle", "dominant-baseline": "central", "font-weight": "bold" }).innerHTML = rich(label, fs * PT); });
+  }
+  function dot(r, fc) { return circ(0, H, r, fc, "#ffffff", 0.6); }
+  function place(e, a, p, vis) { const v = a.at(p); e.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ")"); e.style.opacity = vis; }
+  const op = (e, v) => { e.style.opacity = v.toFixed(3); };
+  function rectAt(e, x, y, w, h) { e.setAttribute("x", X(x)); e.setAttribute("y", Y(y + h)); e.setAttribute("width", (w * S).toFixed(1)); e.setAttribute("height", (h * S).toFixed(1)); }
+  function bridge(eyebrow, line1, line2) {
+    const scrim = el("rect", { x: X(0.04), y: Y(1.06), width: +(3.25 * S).toFixed(1), height: +(1.01 * S).toFixed(1), rx: 4, fill: "#ffffff" });
+    const card = grp(() => {
+      box(0.38, 0.31, 2.57, 0.60, { fc: C.card, ec: C.acc, lw: 1.05 }, 0.042);
+      box(1.16, 0.735, 1.01, 0.13, { fc: C.hbm, ec: C.acc, lw: 0.65 }, 0.028);
+      txt(1.665, 0.80, eyebrow, { size: 5.1, bold: true, color: C.acc, up: true });
+      txt(1.665, 0.585, line1, { size: 7.0, bold: true, color: "#111827" });
+      txt(1.665, 0.425, line2, { size: 5.75, color: "#475569" });
+    });
+    return (t0, t1) => {
+      const a = raw(t0, t0 + 0.42), b = 1 - raw(t1 - 0.42, t1), v = Math.min(a, b);
+      op(scrim, 0.82 * v); op(card, v);
+      const dy = (1 - a) * 10 - (1 - b) * 6;
+      card.setAttribute("transform", "translate(0 " + dy.toFixed(1) + ")");
+    };
+  }
+  function player(T, RS, phases, render) {
+    const endT = T - RS;
+    const btn = root.querySelector(".krx-btn"), rng = root.querySelector(".krx-range"), cap = root.querySelector(".krx-cap"), bar = root.querySelector(".krx-phases");
+    const chips = phases.map(ph => { const b = document.createElement("button"); b.type = "button"; b.className = "krx-ph"; b.textContent = ph[1]; bar.appendChild(b); b.onclick = () => { now = ph[0] + 0.01; playing = true; icon(); dirty = true; }; return b; });
+    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let now = reduce ? endT : 0, playing = !reduce, last = null, vis = true, dirty = true, curPh = -1;
+    const icon = () => { btn.innerHTML = playing ? "&#10074;&#10074;" : (now >= endT - 0.01 ? "&#8634;" : "&#9654;"); };
+    btn.onclick = () => { if (!playing && now >= endT - 0.01) now = 0; playing = !playing; icon(); dirty = true; };
+    rng.oninput = () => { now = rng.value / 1000 * endT; playing = false; icon(); dirty = true; };
+    if ("IntersectionObserver" in window) new IntersectionObserver(es => { vis = es[0].isIntersecting; }).observe(root);
+    icon();
+    function frame(ts) {
+      if (!root.isConnected) return;
+      if (last !== null && playing && vis) {
+        now += Math.min(0.1, (ts - last) / 1000);
+        if (now >= endT) { now = endT; playing = false; icon(); }
+        dirty = true;
+      }
+      last = ts;
+      if (dirty) {
+        t = now; R = 1; render();
+        rng.value = Math.round(now / endT * 1000);
+        let k = 0; phases.forEach((ph, i) => { if (now >= ph[0]) k = i; });
+        if (k !== curPh) { curPh = k; chips.forEach((c, i) => c.classList.toggle("on", i === k)); cap.innerHTML = phases[k][2]; }
+        dirty = false;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+  const D = {"layer":18,"head":4,"code":"4190","code_span":[506,509],"len":737,"bos_prob":0.10944,"code_prob_sum":0.74201,"probs":[0.10944,0.00068,1e-05,8e-05,1e-05,0.00021,6e-05,0.00057,0.00023,0.00014,5e-05,0.00016,0.00028,0.00067,1e-05,1e-05,3e-05,9e-05,0.00091,0.00014,6e-05,2e-05,1e-05,0.0,0.0001,0.00036,1e-05,1e-05,0.00011,2e-05,1e-05,0.0,0.0002,0.00018,0.00027,5e-05,0.00016,0.00036,2e-05,1e-05,0.0001,4e-05,0.00014,1e-05,2e-05,0.0001,0.0005,2e-05,0.0,4e-05,3e-05,0.00014,1e-05,5e-05,0.0,1e-05,1e-05,6e-05,0.0,2e-05,1e-05,0.0,3e-05,2e-05,5e-05,3e-05,0.00013,0.0,1e-05,6e-05,2e-05,3e-05,0.0,0.0,1e-05,0.0,2e-05,0.0,0.0,0.0,0.0,4e-05,1e-05,1e-05,2e-05,1e-05,2e-05,2e-05,0.0,0.0,0.0,0.0,0.0,1e-05,2e-05,0.0,4e-05,6e-05,0.0,0.0,0.0,0.0,1e-05,3e-05,3e-05,2e-05,0.0,0.0,0.0,0.0,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,3e-05,0.0,0.0,1e-05,1e-05,0.0,0.0,0.0,0.0,1e-05,1e-05,0.0,1e-05,0.0,0.0,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,2e-05,1e-05,1e-05,0.0,1e-05,2e-05,0.0,0.0,0.0,0.0,0.0,0.0,1e-05,0.0,0.0,0.0,1e-05,0.0,0.0,1e-05,1e-05,1e-05,0.0,0.0,0.0,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,2e-05,1e-05,1e-05,1e-05,0.0,0.0,0.0,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1e-05,0.0,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1e-05,7e-05,0.0,0.0,7e-05,3e-05,0.0,0.0,9e-05,0.0001,5e-05,1e-05,0.00011,4e-05,0.0,0.0,1e-05,0.0,1e-05,0.0,0.0,1e-05,4e-05,0.0,0.0,1e-05,0.0,8e-05,3e-05,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,1e-05,0.0,1e-05,0.0,1e-05,2e-05,2e-05,0.0,0.0,2e-05,1e-05,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,7e-05,0.0,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,1e-05,0.0,1e-05,2e-05,0.0,0.0,0.0,0.0,0.0,2e-05,2e-05,1e-05,0.0,0.0,1e-05,0.0,0.0,0.0,0.0,0.0,1e-05,0.0,0.0,0.0,0.0,0.0,2e-05,1e-05,0.0,0.0,0.0,0.0,0.0,1e-05,1e-05,2e-05,0.0,0.0,1e-05,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1e-05,2e-05,0.0,1e-05,1e-05,0.0,0.0,0.0,3e-05,1e-05,2e-05,0.0,7e-05,3e-05,2e-05,1e-05,0.0,0.0,2e-05,0.0,1e-05,0.0,0.0,1e-05,1e-05,1e-05,0.0,1e-05,2e-05,2e-05,5e-05,1e-05,1e-05,0.0001,3e-05,2e-05,1e-05,1e-05,1e-05,1e-05,0.0,0.0001,0.00016,0.00021,0.00025,9e-05,2e-05,1e-05,0.00012,0.00013,0.0,0.0,2e-05,1e-05,0.00014,3e-05,0.0,1e-05,0.00012,0.00013,2e-05,3e-05,0.00018,0.0,0.0,1e-05,5e-05,0.0,0.00018,4e-05,0.00015,6e-05,3e-05,1e-05,0.0003,0.00068,6e-05,5e-05,0.0004,0.00031,3e-05,2e-05,0.00064,0.0007,0.00039,7e-05,0.00153,0.0002,2e-05,0.0,0.00018,2e-05,0.00014,1e-05,0.0,0.00017,0.00069,1e-05,1e-05,0.0001,5e-05,0.00225,0.00029,0.00026,1e-05,3e-05,0.00016,4e-05,0.00017,2e-05,0.00023,2e-05,0.00113,0.00011,0.00017,0.00039,0.00024,1e-05,1e-05,0.00041,0.00031,0.00012,1e-05,0.0,0.00012,0.0,6e-05,0.0,6e-05,1e-05,5e-05,3e-05,0.0,1e-05,4e-05,0.00129,4e-05,0.00011,3e-05,3e-05,0.00011,0.00127,0.00269,0.00049,0.00161,0.00485,0.00469,0.01343,0.00173,0.02035,0.69672,0.0439,0.00139,0.01856,0.002,0.00064,1e-05,0.00011,0.00206,0.00011,0.0037,3e-05,0.00104,0.00244,0.00067,0.00065,0.00021,3e-05,8e-05,0.00469,0.00222,0.00125,1e-05,2e-05,0.00126,4e-05,0.00046,4e-05,0.00014,6e-05,0.00017,1e-05,6e-05,0.00019,1e-05,1e-05,0.00491,0.00042,5e-05,0.0,9e-05,1e-05,6e-05,0.00011,0.00031,0.00014,1e-05,8e-05,8e-05,4e-05,0.0,8e-05,1e-05,0.0,3e-05,0.0,6e-05,0.0,4e-05,0.0,0.0,1e-05,1e-05,0.0,1e-05,1e-05,0.00011,1e-05,0.0,5e-05,0.0,0.0,0.0,4e-05,0.0,1e-05,0.0,7e-05,0.00031,3e-05,1e-05,0.00022,8e-05,7e-05,4e-05,1e-05,0.0,0.00014,0.0,2e-05,0.0,0.0,5e-05,2e-05,9e-05,0.0,3e-05,3e-05,2e-05,0.00011,4e-05,1e-05,6e-05,0.0,5e-05,1e-05,0.0,0.0,0.0,0.0,5e-05,0.00018,0.00026,8e-05,3e-05,1e-05,0.0,4e-05,7e-05,0.0,0.0,2e-05,0.0,3e-05,1e-05,0.0,0.0,3e-05,1e-05,1e-05,4e-05,0.0001,0.0,0.0,0.0,2e-05,0.0,4e-05,1e-05,2e-05,1e-05,0.0,0.0,3e-05,8e-05,1e-05,1e-05,7e-05,9e-05,1e-05,0.0,9e-05,0.00013,6e-05,1e-05,8e-05,4e-05,0.0,0.0,4e-05,0.0,2e-05,0.0,0.0,5e-05,9e-05,0.0,0.0,1e-05,2e-05,0.00017,3e-05,2e-05,0.0,0.0,1e-05,0.0,1e-05,0.0,2e-05,0.0,0.00016,2e-05,2e-05,3e-05,2e-05,0.0,0.0,3e-05,2e-05,1e-05,0.0,0.0,2e-05,0.0,1e-05,0.0,0.0,0.0,1e-05,0.0,0.0,0.0,1e-05,6e-05,1e-05,1e-05,1e-05,6e-05,0.00014,3e-05,0.00026,0.00052,5e-05,5e-05,0.00064,0.00029,0.00117,0.00065,0.00819,0.00021,0.00014,5e-05,0.0001,4e-05,1e-05,9e-05,0.00013,0.00011,0.0001,0.00223],"n_layers":80,"n_heads":64,"layer_bos_mean":[0.2839,0.9437,0.9305,0.9063,0.947,0.9488,0.9523,0.9566,0.9299,0.931,0.9306,0.9436,0.9254,0.8686,0.8787,0.8206,0.775,0.6583,0.6459,0.675,0.76,0.6653,0.8278,0.6948,0.7727,0.7982,0.7532,0.6,0.6005,0.5463,0.6473,0.5437,0.6217,0.4396,0.4586,0.4353,0.5602,0.587,0.6015,0.6824,0.7825,0.8188,0.8809,0.8609,0.7094,0.8112,0.8695,0.8803,0.8409,0.8261,0.8755,0.8135,0.7101,0.8348,0.8441,0.8059,0.6548,0.7966,0.8354,0.8591,0.7227,0.898,0.8994,0.8338,0.8187,0.8789,0.8331,0.7865,0.7553,0.8502,0.7916,0.6949,0.6245,0.6674,0.6603,0.5117,0.5985,0.4711,0.5514,0.5792],"bos_mean":0.7523,"frac_gt50":0.817,"head_code":0.7501,"head_bos":0.1189};
+  /* ---------- FlashAttention example: attention sinks vs. a retrieval head (D injected by build.py) ---------- */
+  const W = 3.33, N = D.len, pct = v => (v * 100).toFixed(1) + "%";
+  const RED = "#d4483b", BLUE = "#2563b8";
+  txt(W / 2, H - 0.085, "Last-Token Attention in Llama-3.3-70B", { size: 8.1, bold: true, up: true });
+  /* top panel: the prompt strip, arcs from query -1 back to BOS and the code */
+  box(0.02, 2.02, 3.29, 0.96, { fc: "#ffffff", ec: "#000000", lw: 0.95 }, 0.036);
+  const SX0 = 0.22, SX1 = 3.10, SY = 2.30, SH = 0.10, CW = 0.075;
+  const pos = i => SX0 + (i + 0.5) / N * (SX1 - SX0);
+  const xB = SX0 + CW / 2, xN = pos((D.code_span[0] + D.code_span[1] - 1) / 2), xQ = SX1 - CW / 2;
+  box(SX0, SY, SX1 - SX0, SH, { fc: "#f3f4f6", ec: "#000000", lw: 0.7 });
+  box(SX0, SY, CW, SH, { fc: C.hbm, ec: "#000000", lw: 0.8 });
+  const nCell = box(xN - CW / 2, SY, CW, SH, { fc: "#f3f4f6", ec: "#000000", lw: 0.8 });
+  box(SX1 - CW, SY, CW, SH, { fc: C.mask, ec: "#000000", lw: 0.8 });
+  const lab = (x, a, b, ha) => { txt(x, SY - 0.085, a, { size: 6.2, bold: true, ha, up: true }); txt(x, SY - 0.175, b, { size: 5.6, color: C.muted, ha, up: true }); };
+  lab(SX0 - 0.03, "BOS", "tok 0", "left");
+  lab(xN, "“" + D.code + "”", "tok " + D.code_span[0] + "-" + (D.code_span[1] - 1));
+  lab(xQ - 0.16, "“is”", "query −1 (tok " + (N - 1) + ")");
+  txt((xB + xN) / 2, SY + SH / 2, D.len + " prompt tokens", { size: 5.6, color: C.muted, up: true });
+  /* quadratic arc from the query cell to a key cell, sampled into a polyline for arrow() */
+  function arc(x1, h) {
+    const pts = [], cy = SY + SH + 2 * h, cx = (xQ + x1) / 2;
+    for (let i = 0; i <= 40; i++) { const u = i / 40, v = 1 - u; pts.push([v * v * xQ + 2 * u * v * cx + u * u * x1, v * v * (SY + SH) + 2 * u * v * cy + u * u * (SY + SH)]); }
+    return arrow(pts, { head: 1, color: RED, lw: 1, ms: 3.6 });
+  }
+  const aB = arc(xB, 0.40), aN = arc(xN, 0.22);
+  aN.path.setAttribute("stroke", BLUE); aN.head.setAttribute("fill", BLUE);
+  const lw = p => (0.5 + 5.5 * p) * PT;                           /* stroke width encodes probability */
+  function width(a, p) {                                           /* arrowhead grows with the stroke so it stays visible */
+    const w = lw(p); a.path.setAttribute("stroke-width", w.toFixed(2));
+    a.head.setAttribute("transform", a.head.getAttribute("transform") + " scale(" + Math.max(1, w / 4.5).toFixed(2) + ")");
+  }
+  const tagAll = txt(0.12, 2.90, "mean over " + (D.n_layers * D.n_heads).toLocaleString("en-US") + " heads", { size: 6.0, bold: true, ha: "left", up: true });
+  const tagHead = txt(0.12, 2.90, "head L" + D.layer + " H" + D.head, { size: 6.0, bold: true, ha: "left", up: true });
+  const lbB = txt((xB + xQ) / 2, SY + SH + 0.40 + 0.075, pct(D.bos_mean), { size: 6.4, bold: true, up: true });
+  const lbB3 = txt((xB + xQ) / 2, SY + SH + 0.40 + 0.075, pct(D.bos_prob), { size: 6.4, bold: true, up: true });
+  const lbN = txt((xN + xQ) / 2, SY + SH + 0.22 + 0.075, pct(D.code_prob_sum), { size: 6.4, bold: true, up: true });
+  /* bottom panel: hook view row, then the per-layer BOS curve read through .kernel.probs() */
+  box(0.02, 0.03, 3.29, 1.91, { fc: "#ffffff", ec: "#000000", lw: 0.95 }, 0.036);
+  const RY = 1.53, RH = 0.25;
+  box(0.12, RY, 0.46, RH, ST.white); txt(0.35, RY + RH / 2, "q, K, V", { size: 6.6 });
+  arrow([[0.58, RY + RH / 2], [0.78, RY + RH / 2]], { head: 1, lw: 0.9, ms: 4.2 });
+  const fa = box(0.78, RY, 1.28, RH, ST.sram);
+  txt(1.42, RY + RH * 0.68, "FlashAttention", { size: 6.6, bold: true, up: true });
+  const faHid = txt(1.42, RY + RH * 0.3, "P stays in SRAM tiles", { size: 5.6, color: C.sramTx, up: true });
+  const faOpen = txt(1.42, RY + RH * 0.3, "P = exp(q·k·scale − lse)", { size: 5.6, up: true });
+  arrow([[2.06, RY + RH / 2], [2.26, RY + RH / 2]], { head: 1, lw: 0.9, ms: 4.2 });
+  const outB = box(2.26, RY, 0.96, RH, ST.white); txt(2.74, RY + RH / 2, "attn output", { size: 6.6 });
+  const hookL = txt(2.74, RY + RH + 0.075, "module hook", { size: 5.8, bold: true, color: C.acc, up: true });
+  const down = arrow([[1.42, RY], [1.42, 1.37]], { head: 1, lw: 0.95, ms: 4.2 });
+  const kLab = txt(1.48, 1.45, ".kernel.probs(query=-1)", { size: 5.9, ha: "left", mono: true, bold: true, plain: true });
+  /* chart */
+  const PX0 = 0.50, PX1 = 3.16, PY0 = 0.27, PY1 = 1.15, L = D.layer_bos_mean.length;
+  const px = l => PX0 + l / (L - 1) * (PX1 - PX0), py = v => PY0 + v * (PY1 - PY0);
+  const chart = grp(() => {
+    txt(PX0, 1.26, "BOS weight per layer, mean of " + D.n_heads + " heads", { size: 5.8, bold: true, ha: "left", up: true });
+    txt(2.42, 1.26, pct(D.frac_gt50) + " of heads > 50%", { size: 5.8, ha: "left", up: true });
+    for (const v of [0, 0.5, 1]) { txt(0.31, py(v), (v * 100) + "%", { size: 5.4, color: C.muted, up: true }); if (v) el("path", { d: "M" + X(PX0) + " " + Y(py(v)) + " H" + X(PX1), stroke: "#e5e7eb", "stroke-width": (0.5 * PT).toFixed(2) }); }
+    for (const l of [0, 20, 40, 60, L - 1]) txt(px(l), 0.17, "L" + l, { size: 5.4, color: C.muted, up: true });
+  });
+  const area = el("path", { fill: C.hbm, stroke: "none" });
+  const line = el("path", { fill: "none", stroke: "#000000", "stroke-width": (0.8 * PT).toFixed(2), "stroke-linejoin": "round" });
+  const axes = el("path", { d: "M" + X(PX0) + " " + Y(PY1) + " V" + Y(PY0) + " H" + X(PX1), fill: "none", stroke: "#000000", "stroke-width": (0.8 * PT).toFixed(2) });
+  const meanG = grp(() => {
+    el("path", { d: "M" + X(PX0) + " " + Y(py(D.bos_mean)) + " H" + X(PX1), stroke: C.acc, "stroke-width": (0.75 * PT).toFixed(2), "stroke-dasharray": dash(0.75) });
+    txt(0.25, py(D.bos_mean) + 0.045, "mean", { size: 5.4, bold: true, color: C.acc, up: true });
+    txt(0.25, py(D.bos_mean) - 0.045, pct(D.bos_mean), { size: 5.4, bold: true, color: C.acc, up: true });
+  });
+  const mark = grp(() => {
+    el("path", { d: "M" + X(px(D.layer)) + " " + Y(PY0) + " V" + Y(PY1), stroke: BLUE, "stroke-width": (0.75 * PT).toFixed(2), "stroke-dasharray": dash(0.75) });
+    circ(px(D.layer), py(D.bos_prob), 0.032, C.probs, "#000000", 0.85);
+    txt(px(D.layer) + 0.06, py(D.bos_prob) + 0.075, "L" + D.layer + " H" + D.head + ": " + pct(D.bos_prob), { size: 5.8, bold: true, ha: "left", up: true });
+  });
+  function curve(p) {
+    const n = p * (L - 1), k = Math.floor(n);
+    if (n <= 0) { line.setAttribute("d", ""); area.setAttribute("d", ""); return; }
+    let d = "M" + X(px(0)) + " " + Y(py(D.layer_bos_mean[0]));
+    for (let l = 1; l <= k; l++) d += " L" + X(px(l)) + " " + Y(py(D.layer_bos_mean[l]));
+    if (k < L - 1) d += " L" + X(px(n)) + " " + Y(py(lerp(D.layer_bos_mean[k], D.layer_bos_mean[k + 1], n - k)));
+    line.setAttribute("d", d); area.setAttribute("d", d + " V" + Y(PY0) + " H" + X(px(0)) + " Z");
+  }
+  /* ---------- timeline ---------- */
+  function render() {
+    /* 1. module hooks only: the output box is all a hook sees */
+    const hook = seg(0.3, 0.8), open = seg(3.0, 3.5);
+    outB.__pop = bump(0.6, 1.8, 0.3) * 0.9; sty(outB, ST.white, { fc: C.mask, ec: "#000000", lw: 1.0 }, hook * (1 - open));
+    op(hookL, hook);
+    /* 2. .kernel.probs(): FlashAttention opens, the 80-layer BOS curve draws, the BOS arc pours out */
+    sty(fa, ST.sram, { fc: C.probs, ec: "#000000", lw: 0.95 }, open);
+    op(faHid, 1 - open); op(faOpen, open);
+    down.set(seg(3.4, 3.8)); op(kLab, seg(3.5, 3.9));
+    const cv = seg(3.9, 5.6); op(chart, 0.25 + 0.75 * seg(3.7, 4.0)); curve(cv); op(axes, 0.25 + 0.75 * seg(3.7, 4.0));
+    op(meanG, seg(5.6, 6.0));
+    const head = seg(7.6, 8.4);
+    aB.set(seg(4.2, 5.2)); width(aB, lerp(D.bos_mean, D.bos_prob, head));
+    const out = 1 - seg(7.6, 7.95), inn = seg(8.0, 8.35);
+    op(tagAll, seg(4.4, 4.8) * out); op(lbB, seg(5.0, 5.4) * out);
+    /* 3. retrieval head L52 H19: BOS arc thins, a blue beam locks onto the code */
+    op(tagHead, inn); op(lbB3, inn);
+    op(mark, seg(7.4, 7.9));
+    aN.set(seg(8.2, 9.0)); width(aN, D.code_prob_sum);
+    op(lbN, seg(8.9, 9.3));
+    sty(nCell, { fc: "#f3f4f6", ec: "#000000", lw: 0.8 }, { fc: C.probs, ec: "#000000", lw: 0.8 }, seg(8.8, 9.1));
+  }
+  player(11.0, 0.8, [
+    [0, "1. Module hooks only", "A hook on the attention module returns only its output vector. The " + D.len + " attention weights of the last query token live in FlashAttention's SRAM tiles and are never written to GPU memory."],
+    [3.0, "2. Open .kernel.probs() → Sinks", "<code>.kernel.probs(query=-1)</code> rebuilds the row from the kept <code>lse</code>. Averaged over the needle prompts, heads put " + pct(D.bos_mean) + " of their weight on token 0 (<code>BOS</code>), and " + pct(D.frac_gt50) + " of the " + (D.n_layers * D.n_heads).toLocaleString("en-US") + " heads put more than half there."],
+    [7.3, "3. Retrieval head L" + D.layer + " H" + D.head, "On this prompt, head L" + D.layer + " H" + D.head + " drops <code>BOS</code> to " + pct(D.bos_prob) + " and puts " + pct(D.code_prob_sum) + " on the code “" + D.code + "” (tokens " + D.code_span[0] + "-" + (D.code_span[1] - 1) + "). Across all needle prompts its mean is " + pct(D.head_code) + " on the code and " + pct(D.head_bos) + " on <code>BOS</code>."]
+  ], render);
+})();
+</script>
+</div>

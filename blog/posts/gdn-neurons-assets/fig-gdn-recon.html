@@ -1,0 +1,365 @@
+<div class="krx" id="krx-gdn">
+<style>
+.krx{--bar:#faf8f4;--rule:#d6d3cb;--ink:#27272a;--muted:#6b7280;--acc:#1f5aa6;--chip:#ffffff;margin:1.4em auto 1.5em;max-width:640px;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--bar);font-family:Arial,Helvetica,sans-serif}
+[data-md-color-scheme="slate"] .krx{--bar:#1f222a;--rule:#3a3f4b;--ink:#e5e7eb;--muted:#9ca3af;--acc:#7fb0e6;--chip:#2a2e38}
+.krx-stage{background:#ffffff;padding:6px 8px 4px}
+.krx-stage svg{display:block;width:100%;height:auto;font-family:Arial,Helvetica,sans-serif}
+.krx-bar{display:flex;align-items:center;gap:10px;padding:7px 10px 3px;border-top:1px solid var(--rule)}
+.krx-btn{flex:none;width:32px;height:26px;border:1px solid var(--rule);border-radius:4px;background:var(--chip);color:var(--ink);cursor:pointer;font-size:12px;line-height:1;padding:0}
+.krx-range{flex:1;min-width:0;margin:0;accent-color:var(--acc);cursor:pointer}
+.krx-phases{display:flex;flex-wrap:wrap;gap:4px;padding:3px 10px 2px}
+.krx-ph{border:1px solid var(--rule);background:var(--chip);color:var(--muted);border-radius:3px;padding:2px 8px;font-size:11.5px;font-family:inherit;cursor:pointer}
+.krx-ph.on{background:var(--acc);border-color:var(--acc);color:#ffffff}
+[data-md-color-scheme="slate"] .krx-ph.on{color:#111318}
+.krx-cap{padding:4px 12px 9px;font-size:12.5px;line-height:1.45;color:var(--ink);min-height:2.9em}
+</style>
+<div class="krx-stage"><svg viewBox="0 0 666 632" role="img" aria-label="Animated chunked Gated DeltaNet reconstruction: the chunk scan keeps boundaries h0 to h3, reconstruction advances h1 from token 64 to 80 and checks against h2"></svg></div>
+<div class="krx-bar"><button class="krx-btn" type="button" aria-label="Play or pause">&#10074;&#10074;</button><input class="krx-range" type="range" min="0" max="1000" value="0" aria-label="Animation time"></div>
+<div class="krx-phases"></div>
+<div class="krx-cap"></div>
+<script>
+(function () {
+  const root = document.getElementById("krx-gdn");
+  if (!root) return;
+  /* ---------- shared engine (identical in the three kernel figures) ---------- */
+  const svg = root.querySelector("svg"), NS = "http://www.w3.org/2000/svg";
+  const H = 3.16, S = 200, PT = S / 72;
+  const X = x => +(x * S).toFixed(1), Y = y => +((H - y) * S).toFixed(1);
+  const C = {
+    hbm: "#f4d1ce", idle: "#fdedeb", idleEc: "#b88b86", sram: "#ebf3fc", row: "#dbeafe", sramEc: "#7c96b6",
+    rowEc: "#5b7ba3", probs: "#b8d1ed", mask: "#fdf3cf", maskEc: "#b8a368", card: "#faf8f4", muted: "#525c6a",
+    acc: "#92400e", elEc: "#8b98a9", elBg: "#f8fafc", slate: "#64748b", sramTx: "#3b526e", ghost: "#d4d4d8"
+  };
+  const ST = {
+    idle: { fc: C.idle, ec: C.idleEc, lw: 0.72, dash: 1 }, kept: { fc: C.hbm, ec: "#000000", lw: 0.95 },
+    ghost: { fc: "#ffffff", ec: C.ghost, lw: 0.65, dash: 1 }, sram: { fc: C.sram, ec: C.sramEc, lw: 0.65, dash: 1 },
+    row: { fc: C.row, ec: C.rowEc, lw: 0.75, dash: 1 }, out: { fc: C.probs, ec: "#000000", lw: 0.95 },
+    white: { fc: "#ffffff", ec: "#000000", lw: 1.0 }, elided: { fc: C.elBg, ec: C.elEc, lw: 0.72, dash: 1 },
+    bf: { fc: "#e2e8f0", ec: "#334155", lw: 0.9 }
+  };
+  let P = svg, t = 0, R = 1;
+  const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const ease = v => v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2;
+  const raw = (a, b) => ease(clamp((t - a) / (b - a)));          /* transient progress */
+  const seg = (a, b) => raw(a, b) * R;                              /* persistent progress, rewinds at loop end */
+  const bump = (a, b, f) => { f = f || 0.2; const d = (b - a) * f; return Math.min(raw(a, a + d), 1 - raw(b - d, b)); };
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const mix = (a, b, p) => "#" + hex(a).map((v, i) => Math.round(lerp(v, hex(b)[i], p)).toString(16).padStart(2, "0")).join("");
+  const dash = lw => (2.2 * lw * PT).toFixed(1) + " " + (1.6 * lw * PT).toFixed(1);
+  function el(tag, a, par) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a) if (a[k] != null) e.setAttribute(k, a[k]);
+    (par || P).appendChild(e); return e;
+  }
+  function grp(fn) { const e = el("g", {}), prev = P; P = e; fn(); P = prev; return e; }
+  function rich(s, fs, up) {
+    const toks = []; let i = 0, buf = "";
+    while (i < s.length) {
+      const c = s[i];
+      if (c === "_" || c === "^") {
+        if (buf) toks.push([buf, 0]); buf = "";
+        let g; if (s[i + 1] === "{") { const j = s.indexOf("}", i); g = s.slice(i + 2, j); i = j + 1; } else { g = s[i + 1]; i += 2; }
+        toks.push([g, c === "_" ? 1 : -1]);
+      } else { buf += c; i++; }
+    }
+    if (buf) toks.push([buf, 0]);
+    let out = "", cur = 0;
+    toks.forEach(([str, lv]) => {
+      const off = lv === 1 ? fs * 0.3 : lv === -1 ? -fs * 0.36 : 0;
+      const parts = str.match(/[A-Za-z]+|[^A-Za-z]+/g) || [];
+      parts.forEach((p, j) => {
+        const it = !up && /^[A-Za-z]$/.test(p) && !/\/$/.test(parts[j - 1] || "") && !/^\//.test(parts[j + 1] || "");
+        const dy = off - cur; cur = off;
+        out += "<tspan" + (dy ? ' dy="' + dy.toFixed(1) + '"' : "") + (lv ? ' font-size="' + (fs * 0.7).toFixed(1) + '"' : "") +
+          (it ? ' font-style="italic"' : "") + ">" + p + "</tspan>";
+      });
+    });
+    return out;
+  }
+  function box(x, y, w, h, st, r) {
+    const e = el("rect", { x: X(x), y: Y(y + h), width: +(w * S).toFixed(1), height: +(h * S).toFixed(1), rx: r ? r * S : null });
+    sty(e, st); return e;
+  }
+  function sty(e, A, B, p) {
+    if (B === undefined) { B = A; p = 1; }
+    const lw = lerp(A.lw, B.lw, p) + (e.__pop || 0), d = (p < 0.5 ? A : B).dash;
+    e.setAttribute("fill", mix(A.fc, B.fc, p)); e.setAttribute("stroke", mix(A.ec, B.ec, p));
+    e.setAttribute("stroke-width", (lw * PT).toFixed(2)); e.setAttribute("stroke-dasharray", d ? dash(lw) : "none");
+  }
+  const mst = (A, B, p) => ({ fc: mix(A.fc, B.fc, p), ec: mix(A.ec, B.ec, p), lw: lerp(A.lw, B.lw, p), dash: (p < 0.5 ? A : B).dash });
+  function txt(x, y, s, o) {
+    o = o || {}; const fs = (o.size || 7.2) * PT;
+    const e = el("text", {
+      x: X(x), y: Y(y), "font-size": fs.toFixed(1), "text-anchor": o.ha === "left" ? "start" : "middle", "dominant-baseline": "central",
+      fill: o.color || "#000000", "font-weight": o.bold ? "bold" : null, "font-family": o.mono ? "Menlo,Consolas,'DejaVu Sans Mono',monospace" : null
+    });
+    e.innerHTML = o.plain ? s : rich(s, fs, o.up); return e;
+  }
+  function circ(x, y, r, fc, ec, lw, dsh) {
+    return el("circle", { cx: X(x), cy: Y(y), r: r * S, fill: fc, stroke: ec, "stroke-width": (lw * PT).toFixed(2), "stroke-dasharray": dsh ? dash(lw) : null });
+  }
+  function badge(x, y, n) {
+    return grp(() => { circ(x, y, 0.07, "#ffffff", "none", 0); circ(x, y, 0.058, "#3b4958", "#2c3744", 0.65); txt(x, y - 0.004, String(n), { size: 6.6, bold: true, color: "#ffffff", up: true }); });
+  }
+  function sigma(x, y, r, dashed, fs) {
+    const ec = dashed ? C.slate : C.acc;
+    return grp(() => { circ(x, y, r, dashed ? C.elBg : "#ffffff", ec, dashed ? 0.8 : 0.88, dashed); txt(x, y - 0.003, "Σ", { size: fs || 6.3, bold: true, color: ec, up: true }); });
+  }
+  /* growing polyline: set(p) reveals the first p of the path, the arrowhead rides the tip */
+  function arrow(pts, o) {
+    o = o || {}; const lw = o.lw || 0.95, col = o.color || "#000000";
+    const q = pts.map(v => [X(v[0]), Y(v[1])]), L = [0];
+    for (let i = 1; i < q.length; i++) L.push(L[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
+    const tot = L[L.length - 1], HL = (o.ms || 5.2) * 1.9;
+    const path = el("path", { fill: "none", stroke: col, "stroke-width": (lw * PT).toFixed(2), "stroke-dasharray": o.dash ? dash(lw) : null, "stroke-linejoin": "miter" });
+    const head = o.head ? el("polygon", { points: "0,0 " + (-HL) + "," + (HL * 0.42).toFixed(1) + " " + (-HL) + "," + (-HL * 0.42).toFixed(1), fill: col }) : null;
+    function at(d) {
+      let i = 1; while (i < L.length - 1 && L[i] < d) i++;
+      const a = q[i - 1], b = q[i], sl = (L[i] - L[i - 1]) || 1, f = clamp((d - L[i - 1]) / sl);
+      return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), Math.atan2(b[1] - a[1], b[0] - a[0])];
+    }
+    function set(p) {
+      p = clamp(p); const tip = p * tot, end = head ? Math.max(0, tip - HL * 0.85) : tip;
+      let d = "M" + q[0][0] + " " + q[0][1];
+      for (let i = 1; i < q.length && L[i - 1] < end; i++) { const v = L[i] <= end ? q[i] : at(end); d += " L" + v[0].toFixed(1) + " " + v[1].toFixed(1); }
+      path.setAttribute("d", d); path.style.opacity = p > 0.001 ? "" : 0;
+      if (head) { const v = at(tip); head.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ") rotate(" + (v[2] * 180 / Math.PI).toFixed(1) + ")"); head.style.opacity = tip > HL ? "" : 0; }
+    }
+    set(1);
+    return { set, at: p => at(clamp(p) * tot), path, head };
+  }
+  function chip(w, h, st, label, fs) {
+    return grp(() => { sty(el("rect", { x: -w * S / 2, y: -h * S / 2, width: w * S, height: h * S, rx: 4 }), st); if (label) el("text", { "font-size": (fs * PT).toFixed(1), "text-anchor": "middle", "dominant-baseline": "central", "font-weight": "bold" }).innerHTML = rich(label, fs * PT); });
+  }
+  function dot(r, fc) { return circ(0, H, r, fc, "#ffffff", 0.6); }
+  function place(e, a, p, vis) { const v = a.at(p); e.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ")"); e.style.opacity = vis; }
+  const op = (e, v) => { e.style.opacity = v.toFixed(3); };
+  function rectAt(e, x, y, w, h) { e.setAttribute("x", X(x)); e.setAttribute("y", Y(y + h)); e.setAttribute("width", (w * S).toFixed(1)); e.setAttribute("height", (h * S).toFixed(1)); }
+  function bridge(eyebrow, line1, line2) {
+    const scrim = el("rect", { x: X(0.04), y: Y(1.06), width: +(3.25 * S).toFixed(1), height: +(1.01 * S).toFixed(1), rx: 4, fill: "#ffffff" });
+    const card = grp(() => {
+      box(0.38, 0.31, 2.57, 0.60, { fc: C.card, ec: C.acc, lw: 1.05 }, 0.042);
+      box(1.16, 0.735, 1.01, 0.13, { fc: C.hbm, ec: C.acc, lw: 0.65 }, 0.028);
+      txt(1.665, 0.80, eyebrow, { size: 5.1, bold: true, color: C.acc, up: true });
+      txt(1.665, 0.585, line1, { size: 7.0, bold: true, color: "#111827" });
+      txt(1.665, 0.425, line2, { size: 5.75, color: "#475569" });
+    });
+    return (t0, t1) => {
+      const a = raw(t0, t0 + 0.42), b = 1 - raw(t1 - 0.42, t1), v = Math.min(a, b);
+      op(scrim, 0.82 * v); op(card, v);
+      const dy = (1 - a) * 10 - (1 - b) * 6;
+      card.setAttribute("transform", "translate(0 " + dy.toFixed(1) + ")");
+    };
+  }
+  function player(T, RS, phases, render) {
+    const endT = T - RS;
+    const btn = root.querySelector(".krx-btn"), rng = root.querySelector(".krx-range"), cap = root.querySelector(".krx-cap"), bar = root.querySelector(".krx-phases");
+    const chips = phases.map(ph => { const b = document.createElement("button"); b.type = "button"; b.className = "krx-ph"; b.textContent = ph[1]; bar.appendChild(b); b.onclick = () => { now = ph[0] + 0.01; playing = true; icon(); dirty = true; }; return b; });
+    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let now = reduce ? endT : 0, playing = !reduce, last = null, vis = true, dirty = true, curPh = -1;
+    const icon = () => { btn.innerHTML = playing ? "&#10074;&#10074;" : (now >= endT - 0.01 ? "&#8634;" : "&#9654;"); };
+    btn.onclick = () => { if (!playing && now >= endT - 0.01) now = 0; playing = !playing; icon(); dirty = true; };
+    rng.oninput = () => { now = rng.value / 1000 * endT; playing = false; icon(); dirty = true; };
+    if ("IntersectionObserver" in window) new IntersectionObserver(es => { vis = es[0].isIntersecting; }).observe(root);
+    icon();
+    function frame(ts) {
+      if (!root.isConnected) return;
+      if (last !== null && playing && vis) {
+        now += Math.min(0.1, (ts - last) / 1000);
+        if (now >= endT) { now = endT; playing = false; icon(); }
+        dirty = true;
+      }
+      last = ts;
+      if (dirty) {
+        t = now; R = 1; render();
+        rng.value = Math.round(now / endT * 1000);
+        let k = 0; phases.forEach((ph, i) => { if (now >= ph[0]) k = i; });
+        if (k !== curPh) { curPh = k; chips.forEach((c, i) => c.classList.toggle("on", i === k)); cap.innerHTML = phases[k][2]; }
+        dirty = false;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+  /* ---------- Chunked Gated DeltaNet figure (coordinates in inches, same 2-panel grammar as the paper figure) ---------- */
+  const W = 3.33, IY = 1.41, HW = 0.21, CWc = 0.62, GAP = 0.055, X0 = 0.15, CY = IY + 0.44, CHc = 0.64;
+  const YM = 0.56, BH = 0.30, H1X = 1.01, H1W = 0.22, STX = 1.33, STW = 0.45, S8X = 1.88, S8W = 0.27, H2X = 2.27, H2W = 0.22, PX = 2.59, PW = 0.63;
+  const hx = [], cx = [];
+  { let cur = X0; for (let c = 0; c < 3; c++) { hx.push(cur); cur += HW + GAP; cx.push(cur); cur += CWc + GAP; } hx.push(cur); }
+  const NTOK = [64, 64, 38];                                         /* tok 128..165 fills 38 of 64 slots */
+  txt(W / 2, H - 0.085, "Forward Pass: 64-Token Chunks vs. Kept Boundaries", { size: 8.1, bold: true, up: true });
+  box(0.02, IY, 3.29, 1.58, { fc: "#ffffff", ec: "#000000", lw: 0.95 }, 0.036);
+  const kept1 = grp(() => {
+    badge(1.0, IY + 1.37, 1);
+    const fs = 7.1 * PT;
+    el("text", { x: X(1.1), y: Y(IY + 1.37), "font-size": fs.toFixed(1), "dominant-baseline": "central", "font-weight": "bold" }).innerHTML =
+      '<tspan font-family="Menlo,Consolas,\'DejaVu Sans Mono\',monospace">chunk boundaries</tspan><tspan> </tspan>' + rich("h_c", 7.8 * PT);
+  });
+  /* chunks: SRAM base, scan fill, cursor */
+  const CM = [["Chunk 0", "tok 0..63"], ["Chunk 1", "tok 64..127"], ["Chunk 2", "tok 128..165"]];
+  const fill = [], cur = [], cT = [], cTb = [], sramT = [];
+  for (let c = 0; c < 3; c++) {
+    box(cx[c], CY, CWc, CHc, ST.sram);
+    fill.push(el("rect", { y: Y(CY + CHc), height: (CHc * S).toFixed(1), x: X(cx[c]), width: 0, fill: C.row }));
+    cur.push(el("path", { d: "M0 " + Y(CY + CHc - 0.01) + " V" + Y(CY + 0.01), stroke: "#2563b8", "stroke-width": (1.5 * PT).toFixed(2) }));
+    cT.push(txt(cx[c] + CWc / 2, CY + CHc * 0.72, CM[c][0], { size: 6.6, color: "#475569", up: true }));
+    cTb.push(txt(cx[c] + CWc / 2, CY + CHc * 0.72, CM[c][0], { size: 6.6, bold: true, color: "#1e3a5f", up: true }));
+    txt(cx[c] + CWc / 2, CY + CHc * 0.45, CM[c][1], { size: 5.7, color: C.sramTx, up: true });
+    sramT.push(txt(cx[c] + CWc / 2, CY + CHc * 0.18, "SRAM", { size: 5.5, color: C.slate, up: true }));
+  }
+  const x80 = cx[1] + CWc * 16 / 64;
+  const s80top = grp(() => { box(x80 - 0.14, CY + 0.05, 0.28, 0.17, { fc: C.probs, ec: "#000000", lw: 0.9, dash: 1 }); txt(x80, CY + 0.135, "S_{80}", { size: 6.2, bold: true }); });
+  /* boundary states */
+  const hBox = [], hTx = [], hSz = [];
+  for (let i = 0; i < 4; i++) {
+    hBox.push(box(hx[i], CY, HW, CHc, ST.ghost));
+    hTx.push(txt(hx[i] + HW / 2, CY + CHc * 0.56, "h_" + i, { size: 7.0, color: C.muted }));
+    hSz.push(txt(hx[i] + HW / 2, CY + CHc * 0.25, "128²", { size: 4.9, color: C.muted, up: true }));
+  }
+  const inA = [], outA = [];
+  for (let c = 0; c < 3; c++) {
+    const col = c === 1 ? C.acc : C.slate;
+    inA.push(arrow([[hx[c] + HW, CY + CHc / 2], [cx[c], CY + CHc / 2]], { head: 1, lw: 0.75, color: col, ms: 3.8 }));
+    outA.push(arrow([[cx[c] + CWc, CY + CHc / 2], [hx[c + 1], CY + CHc / 2]], { head: 1, lw: 0.8, color: col, ms: 3.8 }));
+  }
+  /* bottom panel */
+  const bot = grp(() => {
+    box(0.02, 0.03, 3.29, 1.24, { fc: "#ffffff", ec: "#000000", lw: 0.95 }, 0.036);
+  });
+  const hdrBF = grp(() => {
+    txt(0.12, 1.15, "Without h_c: Prefix Replay", { ha: "left", size: 7.0, bold: true });
+  });
+  let nnSw;
+  const hdrNN = grp(() => {
+    txt(0.12, 1.15, "NNceptor Slice", { ha: "left", size: 6.95, bold: true, up: true });
+    nnSw = box(1.52, 1.105, 0.11, 0.088, { fc: C.hbm, ec: "#000000", lw: 0.9 }); txt(1.665, 1.15, "kept", { ha: "left", size: 5.6, bold: true, up: true });
+    box(2.54, 1.105, 0.11, 0.088, { fc: C.idle, ec: C.idleEc, lw: 0.8, dash: 1 }); txt(2.685, 1.15, "skipped", { ha: "left", size: 5.6, bold: true, color: C.muted, up: true });
+  });
+  const h1c = hx[1] + HW / 2, h1b = H1X + H1W / 2, h2c = hx[2] + HW / 2, h2b = H2X + H2W / 2;
+  const a2 = arrow([[h1c, CY], [h1c, 1.34], [h1b, 1.34], [h1b, YM + BH / 2]], { head: 1, lw: 1.0 });
+  const aH2 = arrow([[h2c, CY], [h2c, 1.34], [h2b, 1.34], [h2b, YM + BH / 2]], { head: 1, lw: 0.88, dash: 1, color: C.acc, ms: 4.5 });
+  /* caption with a white halo, drawn over the two drop lines */
+  const capW = 2.55, capY = IY + 0.16;
+  el("rect", { x: X(W / 2 - capW / 2), y: Y(capY + 0.055), width: capW * S, height: 0.11 * S, fill: "#ffffff" });
+  const scanCap = txt(W / 2, capY, "interior states stay in SRAM; only 64-token boundaries h_c are kept", { size: 5.65, color: C.sramTx });
+  const bdg2 = badge(h1b, 0.90, 2);
+  const h1Chip = chip(0.2, 0.15, ST.kept, "h_1", 5.8), h2Dot = dot(0.026, C.acc);
+  const skipTx = [];
+  const skipped = grp(() => {
+    box(0.10, YM - BH / 2, 0.22, BH, { fc: C.idle, ec: C.idleEc, lw: 0.72, dash: 1 }); txt(0.21, YM, "h_0", { size: 6.5, color: C.muted });
+    box(0.40, YM - 0.12, 0.51, 0.24, ST.elided);
+    txt(0.655, YM + 0.045, "tok 0..63", { size: 5.2, color: C.muted, up: true }); skipTx.push(txt(0.655, YM - 0.05, "(skipped)", { size: 5.2, color: C.muted, up: true }));
+    arrow([[0.32, YM], [0.40, YM]], { head: 1, lw: 0.72, dash: 1, color: C.elEc, ms: 3.8 });
+    arrow([[0.91, YM], [H1X, YM]], { head: 1, lw: 0.72, dash: 1, color: C.elEc, ms: 3.8 });
+    skipTx.push(txt(0.56, 0.20, "64-tok prefix replay avoided", { size: 5.4, color: "#475569", up: true }));
+  });
+  /* stage 2: full prefix replay from h_0, solid while it runs */
+  let preH0, preA1, preTok, preA2, preH1, preFill, preCur, preN, preCap;
+  const preW = 0.51, preX = 0.40;
+  const preAll = grp(() => {
+    preH0 = grp(() => { box(0.10, YM - BH / 2, 0.22, BH, ST.bf); txt(0.21, YM, "h_0", { size: 6.5, bold: true }); });
+    preA1 = arrow([[0.32, YM], [preX, YM]], { head: 1, lw: 0.85, ms: 3.8 });
+    preTok = grp(() => {
+      box(preX, YM - 0.12, preW, 0.24, ST.sram);
+      preFill = el("rect", { x: X(preX), y: Y(YM + 0.12), height: (0.24 * S).toFixed(1), width: 0, fill: C.row });
+      preCur = el("path", { d: "M0 " + Y(YM + 0.11) + " V" + Y(YM - 0.11), stroke: "#2563b8", "stroke-width": (1.4 * PT).toFixed(2) });
+      box(preX, YM - 0.12, preW, 0.24, { fc: "#ffffff", ec: "#000000", lw: 0.85 }).setAttribute("fill", "none");
+      txt(preX + preW / 2, YM + 0.045, "tok 0..63", { size: 5.2, bold: true, color: "#1e3a5f", up: true });
+      preN = txt(preX + preW / 2, YM - 0.05, "0→0", { size: 5.2, color: C.sramTx, up: true });
+    });
+    preA2 = arrow([[preX + preW, YM], [H1X, YM]], { head: 1, lw: 0.85, ms: 3.8 });
+    preH1 = grp(() => { box(H1X, YM - BH / 2, H1W, BH, ST.white); txt(h1b, YM, "h_1", { size: 6.8, bold: true }); preCap = txt(0.56, 0.20, "64-tok prefix replay", { size: 5.4, bold: true, color: "#334155", up: true }); });
+  });
+  const h1Box = grp(() => { box(H1X, YM - BH / 2, H1W, BH, ST.kept); txt(h1b, YM, "h_1", { size: 6.8, bold: true }); });
+  const aSt = arrow([[H1X + H1W, YM], [STX, YM]], { head: 1, lw: 0.95, ms: 4.5 });
+  const stBox = box(STX, YM - 0.12, STW, 0.24, { fc: C.card, ec: "#000000", lw: 0.92 }, 0.02);
+  const stT = txt(STX + STW / 2, YM + 0.045, "delta step", { size: 5.6, bold: true, up: true });
+  const stN = txt(STX + STW / 2, YM - 0.055, "64→64", { size: 5.3, color: C.muted, up: true });
+  /* 16 per-token ticks under the delta step */
+  const ticks = [], TK0 = { fc: "#e5e7eb", ec: "#e5e7eb", lw: 0.2 }, TK1 = { fc: C.probs, ec: C.rowEc, lw: 0.4 };
+  for (let i = 0; i < 16; i++) ticks.push(box(STX + 0.015 + i * (STW - 0.03) / 16, YM - 0.195, (STW - 0.03) / 16 - 0.008, 0.045, TK0));
+  const aS8 = arrow([[STX + STW, YM], [S8X, YM]], { head: 1, lw: 0.95, ms: 4.5 });
+  const s8 = box(S8X, YM - BH / 2, S8W, BH, ST.white), s8t = txt(S8X + S8W / 2, YM, "S_{80}", { size: 6.8, bold: true });
+  const aChk = arrow([[S8X + S8W, YM], [H2X, YM]], { head: 1, lw: 0.82, dash: 1, color: C.acc, ms: 4.0 }), chkDot = dot(0.022, C.acc);
+  const h2B = box(H2X, YM - BH / 2, H2W, BH, ST.kept), h2t = txt(h2b, YM, "h_2", { size: 6.8, bold: true });
+  const aPv = arrow([[H2X + H2W, YM], [PX, YM]], { head: 1, lw: 0.85, dash: 1, color: C.acc, ms: 4.2 });
+  const pv = grp(() => {
+    box(PX, YM - 0.14, PW, 0.28, { fc: C.card, ec: C.acc, lw: 0.85, dash: 1 }, 0.02);
+    txt(PX + PW / 2, YM + 0.05, "verify drift", { size: 5.7, bold: true, color: C.acc, up: true });
+    txt(PX + PW / 2, YM - 0.055, ".provenance", { size: 5.2, mono: true, color: C.muted, plain: true });
+  });
+  const stepsCap = txt(2.22, 0.20, "only 16 intra-chunk steps + boundary check", { size: 5.5, color: "#334155", up: true });
+  const br = bridge("WITH NNCEPTOR", "Start directly from kept h_1", "skip the 64-token prefix replay");
+  /* ---------- timeline ---------- */
+  const SC = [[0.6, 1.9], [2.4, 3.7], [4.2, 5.0]];                  /* scan window per chunk */
+  function render() {
+    const sel = seg(9.8, 10.55), latches = [seg(0.1, 0.4), seg(1.95, 2.25), seg(3.75, 4.05), seg(5.05, 5.35)];
+    /* scan wave through each chunk; SRAM clears after the boundary is written */
+    SC.forEach(([a, b], c) => {
+      const f = clamp((t - a) / (b - a)) * NTOK[c] / 64, x = cx[c] + f * CWc;
+      const live = (t >= a ? 1 : 0) * (1 - raw(b + 0.15, b + 0.7));
+      fill[c].setAttribute("width", (f * CWc * S).toFixed(1)); op(fill[c], live);
+      cur[c].setAttribute("transform", "translate(" + X(x) + " 0)"); op(cur[c], bump(a - 0.1, b + 0.15, 0.08));
+      const on = bump(a - 0.2, b + 0.6, 0.15), keep = c === 1 ? sel : 0;
+      op(cT[c], 1 - Math.max(on, keep)); op(cTb[c], Math.max(on, keep));
+      inA[c].set(seg(a - 0.35, a)); outA[c].set(seg(b - 0.05, b + 0.2));
+    });
+    /* interior S_80 exists only while the scan passes token 80, then reappears as the target when reconstruction starts */
+    const t80 = SC[1][0] + (SC[1][1] - SC[1][0]) * 16 / 64, back = seg(5.8, 6.15);
+    op(s80top, Math.max(bump(t80 - 0.08, t80 + 0.75, 0.2), back)); op(sramT[1], 1 - Math.max(bump(t80 - 0.08, t80 + 0.75, 0.2), back));
+    /* boundary latches: every h_c is kept; h_1 pulses when NNceptor selects it */
+    const nnRing = bump(10.0, 11.4, 0.25);
+    hBox.forEach((b, i) => {
+      b.__pop = (bump(i ? SC[i - 1][1] : 0.1, (i ? SC[i - 1][1] : 0.1) + 0.6, 0.3) + (i === 1 ? nnRing * 1.15 : 0)) * 0.9;
+      sty(b, ST.ghost, i === 1 || i === 2 ? ST.kept : mst(ST.kept, ST.idle, sel), latches[i]);
+      const used = i === 1 || i === 2, k = latches[i];
+      hTx[i].setAttribute("fill", mix(C.muted, "#000000", k * (used ? 1 : 1 - sel))); hTx[i].setAttribute("font-weight", k > 0.5 && (used || sel < 0.5) ? "bold" : "normal");
+      op(hTx[i], 0.4 + 0.6 * k); op(hSz[i], 0.4 + 0.6 * k);
+    });
+    op(kept1, latches[1]); op(scanCap, seg(5.3, 5.8));
+    const botOn = seg(5.8, 6.2);
+    const nn = seg(9.8, 10.5), nOut = 1 - clamp(2 * nn), nIn = clamp(2 * nn - 1);            /* header swap during transition beat */
+    const col = seg(12.95, 14.05), cOut = 1 - clamp(2 * col), cIn = clamp(2 * col - 1);      /* boxes cross-dissolve smoothly; text swaps cleanly */
+    op(bot, 0.22 + 0.78 * botOn);
+    op(hdrBF, botOn * nOut); op(hdrNN, nIn);
+    nnSw.__pop = bump(10.3, 11.3, 0.3) * 0.9; sty(nnSw, { fc: C.hbm, ec: "#000000", lw: 0.9 });
+    /* 2. without h_c: scan the whole 64-token prefix from h_0 just to rebuild h_1 */
+    const pre = seg(6.2, 6.5), sw = clamp((t - 6.8) / 1.6) * R;
+    preA1.set(seg(6.45, 6.7)); preA2.set(seg(8.45, 8.7));
+    preFill.setAttribute("width", (sw * preW * S).toFixed(1));
+    preCur.setAttribute("transform", "translate(" + X(preX + sw * preW) + " 0)"); op(preCur, bump(6.7, 8.5, 0.08));
+    preN.textContent = "0→" + Math.floor(sw * 63 + 1e-6);
+    op(preH0, pre); op(preTok, seg(6.55, 6.8)); op(preH1, seg(8.65, 8.95));
+    /* 3. NNceptor: transition card (9.8..11.95) -> drop h_1 from HBM -> smoothly dissolve prefix -> 16 delta steps to S_80 */
+    br(9.8, 11.95);
+    op(preAll, 1 - col); op(skipped, col);
+    op(preN, cOut); op(preCap, cOut); skipTx.forEach(e => op(e, cIn));
+    op(bdg2, seg(11.75, 12.05)); a2.set(seg(11.85, 12.9));
+    const pc = raw(11.85, 12.95); place(h1Chip, a2, pc, R * Math.min(1, pc * 8) * (1 - raw(12.85, 13.05)));
+    op(h1Box, seg(12.85, 13.1));
+    const O = 6.75, s2 = (a, b) => seg(a + O, b + O), r2 = (a, b) => raw(a + O, b + O), b2 = (a, b, f) => bump(a + O, b + O, f);
+    aSt.set(s2(7.45, 7.7)); op(stBox, s2(7.35, 7.6)); op(stT, s2(7.35, 7.6)); op(stN, s2(7.35, 7.6));
+    const adv = clamp((t - 7.75 - O) / 1.4) * R, n = Math.floor(adv * 16 + 1e-6);
+    stN.textContent = "64→" + (64 + n);
+    ticks.forEach((b, i) => { op(b, s2(7.35, 7.6)); sty(b, TK0, TK1, i < n ? 1 : 0); });
+    stBox.__pop = adv > 0 && adv < 1 ? 0.35 : 0; sty(stBox, { fc: C.card, ec: "#000000", lw: 0.92 });
+    aS8.set(s2(9.15, 9.4));
+    const sf = s2(9.4, 9.75); sty(s8, ST.white, ST.out, sf); op(s8, s2(9.3, 9.45)); op(s8t, s2(9.3, 9.45));
+    /* self-check: step on to the chunk end and compare with the kept h_2 */
+    aH2.set(s2(9.9, 10.6)); place(h2Dot, aH2, r2(9.9, 10.65), b2(9.9, 10.7));
+    op(h2B, s2(10.5, 10.75)); op(h2t, s2(10.5, 10.75));
+    aChk.set(s2(10.85, 11.1));
+    const hop = clamp((t - 10.85 - O) / 0.6), hq = (Math.floor(hop * 3) + ease((hop * 3) % 1)) / 3;
+    place(chkDot, aChk, Math.min(1, hq), b2(10.85, 11.5, 0.1));
+    h2B.__pop = b2(11.4, 11.9, 0.3) * 0.9; sty(h2B, ST.kept);
+    aPv.set(s2(11.5, 11.7)); op(pv, s2(11.6, 11.9)); op(stepsCap, s2(11.8, 12.2));
+  }
+  player(19.9, 0.8, [
+    [0, "1. Forward pass", "The kernel scans 64-token chunks in SRAM. Per-token states such as <i>S</i><sub>80</sub> exist only while the scan passes them; the boundary states <i>h</i><sub>0</sub>…<i>h</i><sub>3</sub> (128 × 128 per head) are kept."],
+    [5.8, "2. Prefix replay", "Without kept boundaries, reaching <i>S</i><sub>80</sub> starts at <i>h</i><sub>0</sub>: the scan replays all 64 tokens of chunk 0 just to rebuild <i>h</i><sub>1</sub>."],
+    [9.8, "3. NNceptor: h₁ → S₈₀", "NNceptor starts directly from kept <i>h</i><sub>1</sub>, so the 64-token prefix replay smoothly drops out (dashed). Only 16 fp32 delta-rule steps reach <i>S</i><sub>80</sub>, and comparing the chunk end against <i>h</i><sub>2</sub> reports drift in <code>.provenance</code>."]
+  ], render);
+})();
+</script>
+</div>

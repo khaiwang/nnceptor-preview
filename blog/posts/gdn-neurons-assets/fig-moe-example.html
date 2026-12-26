@@ -1,0 +1,262 @@
+<div class="krx" id="krx-moex">
+<style>
+.krx{--bar:#faf8f4;--rule:#d6d3cb;--ink:#27272a;--muted:#6b7280;--acc:#1f5aa6;--chip:#ffffff;margin:1.4em auto 1.5em;max-width:640px;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--bar);font-family:Arial,Helvetica,sans-serif}
+[data-md-color-scheme="slate"] .krx{--bar:#1f222a;--rule:#3a3f4b;--ink:#e5e7eb;--muted:#9ca3af;--acc:#7fb0e6;--chip:#2a2e38}
+.krx-stage{background:#ffffff;padding:6px 8px 4px}
+.krx-stage svg{display:block;width:100%;height:auto;font-family:Arial,Helvetica,sans-serif}
+.krx-bar{display:flex;align-items:center;gap:10px;padding:7px 10px 3px;border-top:1px solid var(--rule)}
+.krx-btn{flex:none;width:32px;height:26px;border:1px solid var(--rule);border-radius:4px;background:var(--chip);color:var(--ink);cursor:pointer;font-size:12px;line-height:1;padding:0}
+.krx-range{flex:1;min-width:0;margin:0;accent-color:var(--acc);cursor:pointer}
+.krx-phases{display:flex;flex-wrap:wrap;gap:4px;padding:3px 10px 2px}
+.krx-ph{border:1px solid var(--rule);background:var(--chip);color:var(--muted);border-radius:3px;padding:2px 8px;font-size:11.5px;font-family:inherit;cursor:pointer}
+.krx-ph.on{background:var(--acc);border-color:var(--acc);color:#ffffff}
+[data-md-color-scheme="slate"] .krx-ph.on{color:#111318}
+.krx-cap{padding:4px 12px 9px;font-size:12.5px;line-height:1.45;color:var(--ink);min-height:2.9em}
+</style>
+<div class="krx-stage"><svg viewBox="0 0 666 632" role="img" aria-label="Animated MoE example on Qwen3-30B-A3B layer 40: router weights rank E64 above E5, expert output norms show E5 contributes 3.5 times more, and router top-1 misses the top contributor on 27 to 48 percent of tokens"></svg></div>
+<div class="krx-bar"><button class="krx-btn" type="button" aria-label="Play or pause">&#10074;&#10074;</button><input class="krx-range" type="range" min="0" max="1000" value="0" aria-label="Animation time"></div>
+<div class="krx-phases"></div>
+<div class="krx-cap"></div>
+<script>
+(function () {
+  const root = document.getElementById("krx-moex");
+  if (!root) return;
+  /* ---------- shared engine (identical in the three kernel figures) ---------- */
+  const svg = root.querySelector("svg"), NS = "http://www.w3.org/2000/svg";
+  const H = 3.16, S = 200, PT = S / 72;
+  const X = x => +(x * S).toFixed(1), Y = y => +((H - y) * S).toFixed(1);
+  const C = {
+    hbm: "#f4d1ce", idle: "#fdedeb", idleEc: "#b88b86", sram: "#ebf3fc", row: "#dbeafe", sramEc: "#7c96b6",
+    rowEc: "#5b7ba3", probs: "#b8d1ed", mask: "#fdf3cf", maskEc: "#b8a368", card: "#faf8f4", muted: "#525c6a",
+    acc: "#92400e", elEc: "#8b98a9", elBg: "#f8fafc", slate: "#64748b", sramTx: "#3b526e", ghost: "#d4d4d8"
+  };
+  const ST = {
+    idle: { fc: C.idle, ec: C.idleEc, lw: 0.72, dash: 1 }, kept: { fc: C.hbm, ec: "#000000", lw: 0.95 },
+    ghost: { fc: "#ffffff", ec: C.ghost, lw: 0.65, dash: 1 }, sram: { fc: C.sram, ec: C.sramEc, lw: 0.65, dash: 1 },
+    row: { fc: C.row, ec: C.rowEc, lw: 0.75, dash: 1 }, out: { fc: C.probs, ec: "#000000", lw: 0.95 },
+    white: { fc: "#ffffff", ec: "#000000", lw: 1.0 }, elided: { fc: C.elBg, ec: C.elEc, lw: 0.72, dash: 1 },
+    bf: { fc: "#e2e8f0", ec: "#334155", lw: 0.9 }
+  };
+  let P = svg, t = 0, R = 1;
+  const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const ease = v => v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2;
+  const raw = (a, b) => ease(clamp((t - a) / (b - a)));          /* transient progress */
+  const seg = (a, b) => raw(a, b) * R;                              /* persistent progress, rewinds at loop end */
+  const bump = (a, b, f) => { f = f || 0.2; const d = (b - a) * f; return Math.min(raw(a, a + d), 1 - raw(b - d, b)); };
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const mix = (a, b, p) => "#" + hex(a).map((v, i) => Math.round(lerp(v, hex(b)[i], p)).toString(16).padStart(2, "0")).join("");
+  const dash = lw => (2.2 * lw * PT).toFixed(1) + " " + (1.6 * lw * PT).toFixed(1);
+  function el(tag, a, par) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a) if (a[k] != null) e.setAttribute(k, a[k]);
+    (par || P).appendChild(e); return e;
+  }
+  function grp(fn) { const e = el("g", {}), prev = P; P = e; fn(); P = prev; return e; }
+  function rich(s, fs, up) {
+    const toks = []; let i = 0, buf = "";
+    while (i < s.length) {
+      const c = s[i];
+      if (c === "_" || c === "^") {
+        if (buf) toks.push([buf, 0]); buf = "";
+        let g; if (s[i + 1] === "{") { const j = s.indexOf("}", i); g = s.slice(i + 2, j); i = j + 1; } else { g = s[i + 1]; i += 2; }
+        toks.push([g, c === "_" ? 1 : -1]);
+      } else { buf += c; i++; }
+    }
+    if (buf) toks.push([buf, 0]);
+    let out = "", cur = 0;
+    toks.forEach(([str, lv]) => {
+      const off = lv === 1 ? fs * 0.3 : lv === -1 ? -fs * 0.36 : 0;
+      const parts = str.match(/[A-Za-z]+|[^A-Za-z]+/g) || [];
+      parts.forEach((p, j) => {
+        const it = !up && /^[A-Za-z]$/.test(p) && !/\/$/.test(parts[j - 1] || "") && !/^\//.test(parts[j + 1] || "");
+        const dy = off - cur; cur = off;
+        out += "<tspan" + (dy ? ' dy="' + dy.toFixed(1) + '"' : "") + (lv ? ' font-size="' + (fs * 0.7).toFixed(1) + '"' : "") +
+          (it ? ' font-style="italic"' : "") + ">" + p + "</tspan>";
+      });
+    });
+    return out;
+  }
+  function box(x, y, w, h, st, r) {
+    const e = el("rect", { x: X(x), y: Y(y + h), width: +(w * S).toFixed(1), height: +(h * S).toFixed(1), rx: r ? r * S : null });
+    sty(e, st); return e;
+  }
+  function sty(e, A, B, p) {
+    if (B === undefined) { B = A; p = 1; }
+    const lw = lerp(A.lw, B.lw, p) + (e.__pop || 0), d = (p < 0.5 ? A : B).dash;
+    e.setAttribute("fill", mix(A.fc, B.fc, p)); e.setAttribute("stroke", mix(A.ec, B.ec, p));
+    e.setAttribute("stroke-width", (lw * PT).toFixed(2)); e.setAttribute("stroke-dasharray", d ? dash(lw) : "none");
+  }
+  const mst = (A, B, p) => ({ fc: mix(A.fc, B.fc, p), ec: mix(A.ec, B.ec, p), lw: lerp(A.lw, B.lw, p), dash: (p < 0.5 ? A : B).dash });
+  function txt(x, y, s, o) {
+    o = o || {}; const fs = (o.size || 7.2) * PT;
+    const e = el("text", {
+      x: X(x), y: Y(y), "font-size": fs.toFixed(1), "text-anchor": o.ha === "left" ? "start" : "middle", "dominant-baseline": "central",
+      fill: o.color || "#000000", "font-weight": o.bold ? "bold" : null, "font-family": o.mono ? "Menlo,Consolas,'DejaVu Sans Mono',monospace" : null
+    });
+    e.innerHTML = o.plain ? s : rich(s, fs, o.up); return e;
+  }
+  function circ(x, y, r, fc, ec, lw, dsh) {
+    return el("circle", { cx: X(x), cy: Y(y), r: r * S, fill: fc, stroke: ec, "stroke-width": (lw * PT).toFixed(2), "stroke-dasharray": dsh ? dash(lw) : null });
+  }
+  function badge(x, y, n) {
+    return grp(() => { circ(x, y, 0.07, "#ffffff", "none", 0); circ(x, y, 0.058, "#3b4958", "#2c3744", 0.65); txt(x, y - 0.004, String(n), { size: 6.6, bold: true, color: "#ffffff", up: true }); });
+  }
+  function sigma(x, y, r, dashed, fs) {
+    const ec = dashed ? C.slate : C.acc;
+    return grp(() => { circ(x, y, r, dashed ? C.elBg : "#ffffff", ec, dashed ? 0.8 : 0.88, dashed); txt(x, y - 0.003, "Σ", { size: fs || 6.3, bold: true, color: ec, up: true }); });
+  }
+  /* growing polyline: set(p) reveals the first p of the path, the arrowhead rides the tip */
+  function arrow(pts, o) {
+    o = o || {}; const lw = o.lw || 0.95, col = o.color || "#000000";
+    const q = pts.map(v => [X(v[0]), Y(v[1])]), L = [0];
+    for (let i = 1; i < q.length; i++) L.push(L[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
+    const tot = L[L.length - 1], HL = (o.ms || 5.2) * 1.9;
+    const path = el("path", { fill: "none", stroke: col, "stroke-width": (lw * PT).toFixed(2), "stroke-dasharray": o.dash ? dash(lw) : null, "stroke-linejoin": "miter" });
+    const head = o.head ? el("polygon", { points: "0,0 " + (-HL) + "," + (HL * 0.42).toFixed(1) + " " + (-HL) + "," + (-HL * 0.42).toFixed(1), fill: col }) : null;
+    function at(d) {
+      let i = 1; while (i < L.length - 1 && L[i] < d) i++;
+      const a = q[i - 1], b = q[i], sl = (L[i] - L[i - 1]) || 1, f = clamp((d - L[i - 1]) / sl);
+      return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), Math.atan2(b[1] - a[1], b[0] - a[0])];
+    }
+    function set(p) {
+      p = clamp(p); const tip = p * tot, end = head ? Math.max(0, tip - HL * 0.85) : tip;
+      let d = "M" + q[0][0] + " " + q[0][1];
+      for (let i = 1; i < q.length && L[i - 1] < end; i++) { const v = L[i] <= end ? q[i] : at(end); d += " L" + v[0].toFixed(1) + " " + v[1].toFixed(1); }
+      path.setAttribute("d", d); path.style.opacity = p > 0.001 ? "" : 0;
+      if (head) { const v = at(tip); head.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ") rotate(" + (v[2] * 180 / Math.PI).toFixed(1) + ")"); head.style.opacity = tip > HL ? "" : 0; }
+    }
+    set(1);
+    return { set, at: p => at(clamp(p) * tot), path, head };
+  }
+  function chip(w, h, st, label, fs) {
+    return grp(() => { sty(el("rect", { x: -w * S / 2, y: -h * S / 2, width: w * S, height: h * S, rx: 4 }), st); if (label) el("text", { "font-size": (fs * PT).toFixed(1), "text-anchor": "middle", "dominant-baseline": "central", "font-weight": "bold" }).innerHTML = rich(label, fs * PT); });
+  }
+  function dot(r, fc) { return circ(0, H, r, fc, "#ffffff", 0.6); }
+  function place(e, a, p, vis) { const v = a.at(p); e.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ")"); e.style.opacity = vis; }
+  const op = (e, v) => { e.style.opacity = v.toFixed(3); };
+  function rectAt(e, x, y, w, h) { e.setAttribute("x", X(x)); e.setAttribute("y", Y(y + h)); e.setAttribute("width", (w * S).toFixed(1)); e.setAttribute("height", (h * S).toFixed(1)); }
+  function bridge(eyebrow, line1, line2) {
+    const scrim = el("rect", { x: X(0.04), y: Y(1.06), width: +(3.25 * S).toFixed(1), height: +(1.01 * S).toFixed(1), rx: 4, fill: "#ffffff" });
+    const card = grp(() => {
+      box(0.38, 0.31, 2.57, 0.60, { fc: C.card, ec: C.acc, lw: 1.05 }, 0.042);
+      box(1.16, 0.735, 1.01, 0.13, { fc: C.hbm, ec: C.acc, lw: 0.65 }, 0.028);
+      txt(1.665, 0.80, eyebrow, { size: 5.1, bold: true, color: C.acc, up: true });
+      txt(1.665, 0.585, line1, { size: 7.0, bold: true, color: "#111827" });
+      txt(1.665, 0.425, line2, { size: 5.75, color: "#475569" });
+    });
+    return (t0, t1) => {
+      const a = raw(t0, t0 + 0.42), b = 1 - raw(t1 - 0.42, t1), v = Math.min(a, b);
+      op(scrim, 0.82 * v); op(card, v);
+      const dy = (1 - a) * 10 - (1 - b) * 6;
+      card.setAttribute("transform", "translate(0 " + dy.toFixed(1) + ")");
+    };
+  }
+  function player(T, RS, phases, render) {
+    const endT = T - RS;
+    const btn = root.querySelector(".krx-btn"), rng = root.querySelector(".krx-range"), cap = root.querySelector(".krx-cap"), bar = root.querySelector(".krx-phases");
+    const chips = phases.map(ph => { const b = document.createElement("button"); b.type = "button"; b.className = "krx-ph"; b.textContent = ph[1]; bar.appendChild(b); b.onclick = () => { now = ph[0] + 0.01; playing = true; icon(); dirty = true; }; return b; });
+    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let now = reduce ? endT : 0, playing = !reduce, last = null, vis = true, dirty = true, curPh = -1;
+    const icon = () => { btn.innerHTML = playing ? "&#10074;&#10074;" : (now >= endT - 0.01 ? "&#8634;" : "&#9654;"); };
+    btn.onclick = () => { if (!playing && now >= endT - 0.01) now = 0; playing = !playing; icon(); dirty = true; };
+    rng.oninput = () => { now = rng.value / 1000 * endT; playing = false; icon(); dirty = true; };
+    if ("IntersectionObserver" in window) new IntersectionObserver(es => { vis = es[0].isIntersecting; }).observe(root);
+    icon();
+    function frame(ts) {
+      if (!root.isConnected) return;
+      if (last !== null && playing && vis) {
+        now += Math.min(0.1, (ts - last) / 1000);
+        if (now >= endT) { now = endT; playing = false; icon(); }
+        dirty = true;
+      }
+      last = ts;
+      if (dirty) {
+        t = now; R = 1; render();
+        rng.value = Math.round(now / endT * 1000);
+        let k = 0; phases.forEach((ph, i) => { if (now >= ph[0]) k = i; });
+        if (k !== curPh) { curPh = k; chips.forEach((c, i) => c.classList.toggle("on", i === k)); cap.innerHTML = phases[k][2]; }
+        dirty = false;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+  const D = {"model":"Qwen3-30B-A3B","top_k":8,"layer":40,"ex":{"domain":"code","token_pos":11,"top_weight_expert":64,"top_weight":0.2232,"top_weight_out_norm":11.318,"top_weight_contrib":2.526,"top_contrib_expert":5,"top_contrib_weight":0.1939,"top_contrib_out_norm":46.068,"top_contrib_val":8.932},"total_tokens":1977,"mismatch":[[2,0.3419],[10,0.2671],[20,0.3187],[30,0.2873],[40,0.4542],[46,0.48]],"mismatch_min":0.2671,"mismatch_max":0.48};
+  /* ---------- Fused MoE example: router weight vs. residual contribution (D injected by build.py) ---------- */
+  const W = 3.33, E = D.ex, f1 = v => v.toFixed(1), f2 = v => v.toFixed(2);
+  txt(W / 2, H - 0.085, "Router Weight vs. Expert Contribution", { size: 8.1, bold: true, up: true });
+  /* top panel: the two experts of one token, ranked by w, then by w * ||out|| */
+  box(0.02, 1.64, 3.29, 1.34, { fc: "#ffffff", ec: "#000000", lw: 0.95 }, 0.036);
+  txt(0.12, 2.88, D.model + ", layer " + D.layer + ", " + E.domain + " token " + E.token_pos, { size: 6.2, bold: true, ha: "left", up: true });
+  txt(3.21 - 0.98, 2.88, "2 of " + D.top_k + " routed experts", { size: 5.6, color: C.muted, ha: "left", up: true });
+  const BX = 0.70, BW = 1.38, BH = 0.21, SLOT = [2.43, 2.12], OX = 2.52, OW = 0.68;
+  const hW = txt(BX, 2.69, "router weight w", { size: 6.0, bold: true, ha: "left", up: true });
+  const hC = txt(BX, 2.69, "contribution w · ‖out‖", { size: 6.0, bold: true, ha: "left", up: true });
+  txt(OX + OW / 2, 2.69, "‖out‖", { size: 6.0, bold: true, up: true });
+  for (let s = 0; s < 2; s++) txt(0.17, SLOT[s], "#" + (s + 1), { size: 6.4, bold: true, color: C.muted, up: true });
+  /* rows: [expert, w, ||out||, w*||out||, fill]; row 0 starts in slot 0 (highest w) */
+  const ROWS = [[E.top_weight_expert, E.top_weight, E.top_weight_out_norm, E.top_weight_contrib, C.hbm],
+                [E.top_contrib_expert, E.top_contrib_weight, E.top_contrib_out_norm, E.top_contrib_val, C.probs]];
+  const WMAX = 0.25, CMAX = Math.ceil(Math.max(ROWS[0][3], ROWS[1][3]) * 1.12);
+  const rows = ROWS.map(([e, w, n, c, fc], i) => {
+    const r = {}, y0 = SLOT[i] - BH / 2;
+    r.g = grp(() => {
+      txt(0.45, SLOT[i], "E" + e, { size: 6.6, bold: true, up: true });
+      r.bar = box(BX, y0, 0, BH, { fc: fc, ec: "#000000", lw: 0.85 });
+      r.tw = txt(0, SLOT[i], "w = " + w.toFixed(3), { size: 5.8, ha: "left", up: true });
+      r.tc = txt(0, SLOT[i], f2(c), { size: 5.8, bold: true, ha: "left", up: true });
+      r.cell = grp(() => { box(OX, y0, OW, BH, ST.white); txt(OX + OW / 2, SLOT[i], f1(n), { size: 6.2, bold: i === 1, up: true }); });
+    });
+    Object.assign(r, { y0, w, c });
+    return r;
+  });
+  const hide = grp(() => { box(OX, SLOT[1] - BH / 2, OW, SLOT[0] - SLOT[1] + BH, ST.elided); txt(OX + OW / 2, (SLOT[0] + SLOT[1]) / 2 + 0.05, "hidden in", { size: 5.6, color: C.muted, up: true }); txt(OX + OW / 2, (SLOT[0] + SLOT[1]) / 2 - 0.05, "fused W_2 sum", { size: 5.6, color: C.muted }); });
+  const nRatio = txt(OX + OW / 2, 1.82, (ROWS[1][2] / ROWS[0][2]).toFixed(1) + "× larger", { size: 5.8, bold: true, color: C.acc, up: true });
+  const cRatio = txt(BX, 1.82, "E" + ROWS[1][0] + " adds " + (ROWS[1][3] / ROWS[0][3]).toFixed(1) + "× more than E" + ROWS[0][0], { size: 5.8, bold: true, color: C.acc, ha: "left", up: true });
+  const kLab = txt(BX, 1.82, ".kernel.expert_output()", { size: 5.8, bold: true, mono: true, ha: "left", plain: true });
+  /* bottom panel: mismatch rate across depth */
+  const bot = grp(() => box(0.02, 0.03, 3.29, 1.52, { fc: "#ffffff", ec: "#000000", lw: 0.95 }, 0.036));
+  const botHdr = txt(0.12, 1.44, "Tokens where highest-w expert ≠ top contributor", { size: 6.2, bold: true, ha: "left", up: true });
+  const MB = 0.28, MS = 0.92 / 0.5, MX = l => 0.52 + l * 0.46, MWb = 0.30;
+  el("path", { d: "M" + X(0.25) + " " + Y(MB) + " H" + X(3.08), stroke: "#000000", "stroke-width": (0.8 * PT).toFixed(2) });
+  const mm = D.mismatch.map(([lay, v], l) => ({
+    lay, v, hl: lay === D.layer,
+    bar: box(MX(l) - MWb / 2, MB, MWb, 0, { fc: C.mask, ec: "#000000", lw: lay === D.layer ? 1.1 : 0.8 }),
+    vt: txt(MX(l), MB + v * MS + 0.07, (v * 100).toFixed(1) + "%", { size: 5.8, bold: lay === D.layer, up: true }),
+    lt: txt(MX(l), MB - 0.09, "L" + lay, { size: 5.8, bold: lay === D.layer, color: lay === D.layer ? "#000000" : C.muted, up: true })
+  }));
+  /* ---------- timeline ---------- */
+  function render() {
+    /* 1. router hooks only: bars sized by w, ||out|| hidden */
+    const grow = seg(0.4, 1.4), open = seg(3.4, 3.9), morph = seg(5.0, 6.0), swap = seg(6.3, 7.1);
+    rows.forEach((r, i) => {
+      const wd = grow * lerp(r.w / WMAX, r.c / CMAX, morph) * BW;
+      rectAt(r.bar, BX, r.y0, wd, BH);
+      r.tw.setAttribute("x", X(BX + wd + 0.05)); r.tc.setAttribute("x", X(BX + wd + 0.05));
+      op(r.tw, grow * (1 - morph)); op(r.tc, morph);
+      op(r.cell, seg(3.8, 4.2));
+      const dy = (SLOT[1 - i] - SLOT[i]) * swap;
+      r.g.setAttribute("transform", "translate(0 " + (-dy * S).toFixed(1) + ")");
+    });
+    /* 2. .kernel.expert_output(): ||out|| opens, bars become w * ||out||, E5 overtakes */
+    op(hide, 1 - open); op(kLab, seg(3.3, 3.6) * (1 - seg(6.8, 7.1)));
+    op(nRatio, seg(4.3, 4.7));
+    op(hW, 1 - morph); op(hC, morph);
+    op(cRatio, seg(7.1, 7.5));
+    /* 3. mismatch across depth */
+    const bf = seg(8.0, 8.3); op(bot, 0.25 + 0.75 * bf); op(botHdr, 0.25 + 0.75 * bf);
+    mm.forEach((m, l) => {
+      const p = seg(8.3 + 0.18 * l, 8.9 + 0.18 * l);
+      rectAt(m.bar, MX(l) - MWb / 2, MB, MWb, m.v * MS * p);
+      op(m.vt, seg(8.8 + 0.18 * l, 9.1 + 0.18 * l)); op(m.lt, 0.25 + 0.75 * bf);
+    });
+  }
+  player(11.4, 0.8, [
+    [0, "1. Router hooks only", "A hook on <code>mlp.gate</code> exposes only router weights. For this token, E" + ROWS[0][0] + " (<i>w</i> = " + ROWS[0][1].toFixed(3) + ") ranks above E" + ROWS[1][0] + " (<i>w</i> = " + ROWS[1][1].toFixed(3) + "). Each expert's output vector is summed inside the fused W<sub>2</sub> GEMM and never returned."],
+    [3.3, "2. Open .kernel.expert_output()", "<code>.kernel.expert_output()</code> returns the per-expert vectors: ‖out‖ is " + f1(ROWS[0][2]) + " for E" + ROWS[0][0] + " and " + f1(ROWS[1][2]) + " for E" + ROWS[1][0] + ". Ranked by the residual contribution <i>w</i> · ‖out‖, E" + ROWS[1][0] + " (" + f2(ROWS[1][3]) + ") moves ahead of E" + ROWS[0][0] + " (" + f2(ROWS[0][3]) + ")."],
+    [7.9, "3. Mismatch across depth", "Over " + D.total_tokens.toLocaleString("en-US") + " code, math, and prose tokens, the highest-weight expert is not the largest contributor on " + (D.mismatch_min * 100).toFixed(1) + "% to " + (D.mismatch_max * 100).toFixed(1) + "% of tokens, depending on the layer."]
+  ], render);
+})();
+</script>
+</div>

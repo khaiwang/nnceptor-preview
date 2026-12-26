@@ -1,0 +1,257 @@
+<div class="gdn-box" id="gdn-sp-box">
+<style>
+.gdn-box {
+  --bg: #faf8f4;
+  --card: #ffffff;
+  --border: #292524;
+  --rule: #d6d3cb;
+  --ink: #18181b;
+  --ink2: #44403c;
+  --muted: #6b7280;
+  --cobalt: #1f5aa6;
+  --teal: #0e9aa7;
+  --amber: #c96f00;
+  --red: #b42318;
+  --bar-bg: #eceae3;
+  background: var(--card);
+  border: 1.25px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 1.5em 0;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+}
+[data-md-color-scheme="slate"] .gdn-box {
+  --bg: #181a20;
+  --card: #1f222a;
+  --border: #525866;
+  --rule: #323642;
+  --ink: #f1f0ec;
+  --ink2: #c9c8c2;
+  --muted: #9499a6;
+  --cobalt: #5b9bd5;
+  --teal: #38c2cf;
+  --amber: #e69538;
+  --red: #e57a73;
+  --bar-bg: #2a2e39;
+}
+.gdn-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+}
+.gdn-grp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.gdn-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-right: 4px;
+}
+.gdn-btn {
+  border: 1px solid var(--rule);
+  background: var(--card);
+  color: var(--ink2);
+  border-radius: 4px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gdn-btn.active {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: #ffffff;
+}
+[data-md-color-scheme="slate"] .gdn-btn.active {
+  color: #111318;
+}
+.gdn-body {
+  padding: 14px 16px;
+}
+.gdn-row {
+  display: grid;
+  grid-template-columns: 148px 1fr 78px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 7px;
+  font-size: 12.5px;
+}
+.gdn-row-lbl {
+  color: var(--ink2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.gdn-track {
+  height: 18px;
+  background: var(--bar-bg);
+  border-radius: 3px;
+  overflow: hidden;
+  position: relative;
+}
+.gdn-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.2s ease;
+}
+.gdn-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+  color: var(--ink);
+}
+.gdn-sub {
+  border-top: 1px solid var(--rule);
+  padding: 12px 16px 14px;
+  background: var(--bg);
+}
+.gdn-sub-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--ink2);
+}
+.gdn-legend {
+  display: flex;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.gdn-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.gdn-note {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+</style>
+
+<div class="gdn-bar">
+  <div class="gdn-grp">
+    <span class="gdn-lbl">Layers</span>
+    <button class="gdn-btn active" data-scope="gdn">48 GDN Layers</button>
+    <button class="gdn-btn" data-scope="attn">16 Gated-Softmax Layers</button>
+    <button class="gdn-btn" data-scope="all">All 64 Layers</button>
+  </div>
+  <div class="gdn-grp">
+    <span class="gdn-lbl">Metric</span>
+    <button class="gdn-btn active" data-metric="kl">Next-Token KL &darr;</button>
+    <button class="gdn-btn" data-metric="triv">TriviaQA Acc &uarr;</button>
+    <button class="gdn-btn" data-metric="need">Needle Retrieval &uarr;</button>
+  </div>
+</div>
+
+<div class="gdn-body" id="gdn-sp-bars"></div>
+
+<div class="gdn-sub">
+  <div class="gdn-sub-hdr">
+    <strong>Per-layer OV neurons needed for 90% of L1 mass (L00&ndash;L63, 6,144 neurons/layer)</strong>
+    <div class="gdn-legend">
+      <span><i class="gdn-dot" style="background:var(--teal)"></i>GDN (mean 44.9%)</span>
+      <span><i class="gdn-dot" style="background:var(--cobalt)"></i>Gated Softmax (mean 49.1%)</span>
+    </div>
+  </div>
+  <svg id="gdn-layer-svg" viewBox="0 0 640 72" width="100%" height="72" style="display:block"></svg>
+  <div class="gdn-note" id="gdn-sp-note"></div>
+</div>
+
+<script>
+(function() {
+  const DATA = {"gdn": [{"label": "100% (Base)", "kl": 0.0, "triv": 68.0, "need": 100.0, "kind": "base"}, {"label": "Top 50%", "kl": 0.00479, "triv": 69.0, "need": 100.0, "kind": "topk"}, {"label": "Top 25%", "kl": 0.03572, "triv": 69.0, "need": 100.0, "kind": "topk"}, {"label": "Top 12.5%", "kl": 0.13764, "triv": 65.0, "need": 100.0, "kind": "topk"}, {"label": "Top 6.25%", "kl": 0.31375, "triv": 61.0, "need": 100.0, "kind": "topk"}, {"label": "Top 3.125%", "kl": 0.57028, "triv": 54.0, "need": 100.0, "kind": "topk"}, {"label": "Rand Eq-L1 (7.9%)", "kl": 0.0629, "triv": 67.0, "need": 100.0, "kind": "ctrl"}, {"label": "0% (Full Zero)", "kl": 7.20042, "triv": 0.0, "need": 0.0, "kind": "zero"}], "attn": [{"label": "100% (Base)", "kl": 0.0, "triv": 68.0, "need": 100.0, "kind": "base"}, {"label": "Top 50%", "kl": 0.00325, "triv": 69.0, "need": 100.0, "kind": "topk"}, {"label": "Top 25%", "kl": 0.02149, "triv": 68.0, "need": 100.0, "kind": "topk"}, {"label": "Top 12.5%", "kl": 0.05753, "triv": 69.0, "need": 100.0, "kind": "topk"}, {"label": "Top 6.25%", "kl": 0.15196, "triv": 67.0, "need": 100.0, "kind": "topk"}, {"label": "Top 3.125%", "kl": 0.25423, "triv": 69.0, "need": 100.0, "kind": "topk"}, {"label": "Rand Eq-L1 (9.8%)", "kl": 0.02567, "triv": 71.0, "need": 100.0, "kind": "ctrl"}, {"label": "0% (Full Zero)", "kl": 1.23402, "triv": 8.0, "need": 0.0, "kind": "zero"}], "all": [{"label": "100% (Base)", "kl": 0.0, "triv": 68.0, "need": 100.0, "kind": "base"}, {"label": "Top 50%", "kl": 0.00772, "triv": 71.0, "need": 100.0, "kind": "topk"}, {"label": "Top 25%", "kl": 0.0492, "triv": 68.0, "need": 100.0, "kind": "topk"}, {"label": "Top 12.5%", "kl": 0.22156, "triv": 67.0, "need": 100.0, "kind": "topk"}, {"label": "Top 6.25%", "kl": 0.55054, "triv": 55.0, "need": 100.0, "kind": "topk"}, {"label": "Rand Eq-L1 (8.4%)", "kl": 0.07801, "triv": 69.0, "need": 100.0, "kind": "ctrl"}, {"label": "Rand 50% (Count)", "kl": 1.71307, "triv": 10.0, "need": 47.2, "kind": "zero"}]};
+  const LAYERS = [{"l": 0, "t": "gdn", "f90": 39.9}, {"l": 1, "t": "gdn", "f90": 35.6}, {"l": 2, "t": "gdn", "f90": 36.9}, {"l": 3, "t": "attn", "f90": 48.7}, {"l": 4, "t": "gdn", "f90": 36.4}, {"l": 5, "t": "gdn", "f90": 38.1}, {"l": 6, "t": "gdn", "f90": 45.8}, {"l": 7, "t": "attn", "f90": 50.0}, {"l": 8, "t": "gdn", "f90": 44.2}, {"l": 9, "t": "gdn", "f90": 44.7}, {"l": 10, "t": "gdn", "f90": 43.4}, {"l": 11, "t": "attn", "f90": 47.8}, {"l": 12, "t": "gdn", "f90": 46.7}, {"l": 13, "t": "gdn", "f90": 45.4}, {"l": 14, "t": "gdn", "f90": 46.4}, {"l": 15, "t": "attn", "f90": 45.0}, {"l": 16, "t": "gdn", "f90": 46.5}, {"l": 17, "t": "gdn", "f90": 44.8}, {"l": 18, "t": "gdn", "f90": 47.9}, {"l": 19, "t": "attn", "f90": 46.4}, {"l": 20, "t": "gdn", "f90": 49.5}, {"l": 21, "t": "gdn", "f90": 50.0}, {"l": 22, "t": "gdn", "f90": 50.1}, {"l": 23, "t": "attn", "f90": 48.3}, {"l": 24, "t": "gdn", "f90": 46.1}, {"l": 25, "t": "gdn", "f90": 47.2}, {"l": 26, "t": "gdn", "f90": 45.8}, {"l": 27, "t": "attn", "f90": 50.9}, {"l": 28, "t": "gdn", "f90": 46.3}, {"l": 29, "t": "gdn", "f90": 46.5}, {"l": 30, "t": "gdn", "f90": 45.4}, {"l": 31, "t": "attn", "f90": 50.8}, {"l": 32, "t": "gdn", "f90": 45.9}, {"l": 33, "t": "gdn", "f90": 45.2}, {"l": 34, "t": "gdn", "f90": 46.8}, {"l": 35, "t": "attn", "f90": 53.5}, {"l": 36, "t": "gdn", "f90": 47.2}, {"l": 37, "t": "gdn", "f90": 49.4}, {"l": 38, "t": "gdn", "f90": 49.6}, {"l": 39, "t": "attn", "f90": 51.3}, {"l": 40, "t": "gdn", "f90": 45.3}, {"l": 41, "t": "gdn", "f90": 46.1}, {"l": 42, "t": "gdn", "f90": 45.2}, {"l": 43, "t": "attn", "f90": 51.8}, {"l": 44, "t": "gdn", "f90": 45.3}, {"l": 45, "t": "gdn", "f90": 44.8}, {"l": 46, "t": "gdn", "f90": 42.8}, {"l": 47, "t": "attn", "f90": 50.5}, {"l": 48, "t": "gdn", "f90": 44.5}, {"l": 49, "t": "gdn", "f90": 44.1}, {"l": 50, "t": "gdn", "f90": 45.2}, {"l": 51, "t": "attn", "f90": 48.9}, {"l": 52, "t": "gdn", "f90": 45.6}, {"l": 53, "t": "gdn", "f90": 46.8}, {"l": 54, "t": "gdn", "f90": 45.2}, {"l": 55, "t": "attn", "f90": 48.1}, {"l": 56, "t": "gdn", "f90": 47.1}, {"l": 57, "t": "gdn", "f90": 46.7}, {"l": 58, "t": "gdn", "f90": 45.2}, {"l": 59, "t": "attn", "f90": 48.7}, {"l": 60, "t": "gdn", "f90": 39.7}, {"l": 61, "t": "gdn", "f90": 41.6}, {"l": 62, "t": "gdn", "f90": 38.7}, {"l": 63, "t": "attn", "f90": 44.7}];
+  const NOTES = {
+    gdn: "Dropping the weakest 50% of OV neurons across all 48 GDN layers (7.91% of L1 mass) costs only 0.0048 nats/tok KL. Dropping a random 7.91% of equal L1 magnitude costs 0.0629 KL (13.1x worse). Zeroing all 48 GDN layers collapses both TriviaQA and Needle retrieval to 0%.",
+    attn: "Dropping the weakest 50% across the 16 gated-softmax layers (9.78% of L1 mass) costs 0.0032 KL vs. 0.0257 for equal-L1 random pruning (8.0x worse). Keeping just 3.125% (192 of 6,144 neurons) preserves 69% TriviaQA and 100% Needle, yet zeroing all 16 softmax layers drops Needle to 0%.",
+    all: "Across all 64 layers (393,216 OV neurons), zeroing the bottom 50% costs 0.0077 KL (vs. 0.0780 for equal-L1 random, 10.1x worse, and 1.7131 for count-matched random 50%, 222x worse). Keeping top 12.5% still holds 67% TriviaQA and 100% Needle retrieval."
+  };
+
+  let scope = "gdn", metric = "kl";
+  const box = document.getElementById("gdn-sp-box");
+  const barsEl = document.getElementById("gdn-sp-bars");
+  const noteEl = document.getElementById("gdn-sp-note");
+
+  function renderBars() {
+    const rows = DATA[scope];
+    const maxVal = metric === "kl"
+      ? Math.max(...rows.filter(r => r.kind !== "zero").map(r => r.kl), 0.6)
+      : 100;
+    barsEl.innerHTML = rows.map(r => {
+      const v = r[metric];
+      const pct = metric === "kl"
+        ? Math.min(100, (v / maxVal) * 100)
+        : Math.max(0, Math.min(100, v));
+      let color = "var(--teal)";
+      if (scope === "attn") color = "var(--cobalt)";
+      if (scope === "all") color = "var(--cobalt)";
+      if (r.kind === "base") color = "var(--muted)";
+      if (r.kind === "ctrl") color = "var(--amber)";
+      if (r.kind === "zero") color = "var(--red)";
+      const valStr = metric === "kl" ? v.toFixed(4) : v.toFixed(1) + "%";
+      const clipped = (metric === "kl" && v > maxVal) ? " &rsaquo;" : "";
+      return `<div class="gdn-row">
+        <div class="gdn-row-lbl">${r.label}</div>
+        <div class="gdn-track"><div class="gdn-fill" style="width:${pct.toFixed(1)}%;background:${color}"></div></div>
+        <div class="gdn-val">${valStr}${clipped}</div>
+      </div>`;
+    }).join("");
+    noteEl.textContent = NOTES[scope];
+  }
+
+  function renderLayerSvg() {
+    const svg = document.getElementById("gdn-layer-svg");
+    let html = "";
+    // 50% reference line (max scale 60%)
+    const y50 = 60 - (50 / 60) * 52;
+    html += `<line x1="0" y1="${y50.toFixed(1)}" x2="640" y2="${y50.toFixed(1)}" stroke="var(--rule)" stroke-dasharray="3,3" stroke-width="1"/>`;
+    html += `<text x="638" y="${(y50 - 3).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--muted)">50%</text>`;
+    LAYERS.forEach((d, i) => {
+      const h = (d.f90 / 60) * 52;
+      const x = i * 10 + 1;
+      const y = 60 - h;
+      const fill = d.t === "attn" ? "var(--cobalt)" : "var(--teal)";
+      html += `<rect x="${x}" y="${y.toFixed(1)}" width="7.5" height="${h.toFixed(1)}" rx="1" fill="${fill}"><title>L${d.l} (${d.t.toUpperCase()}): ${d.f90}% of OV neurons carry 90% L1 mass</title></rect>`;
+      if (i % 8 === 0 || i === 63) {
+        html += `<text x="${x + 3.7}" y="70" text-anchor="middle" font-size="8.5" fill="var(--muted)">L${i}</text>`;
+      }
+    });
+    svg.innerHTML = html;
+  }
+
+  box.querySelectorAll("[data-scope]").forEach(b => b.addEventListener("click", () => {
+    scope = b.dataset.scope;
+    box.querySelectorAll("[data-scope]").forEach(x => x.classList.toggle("active", x === b));
+    renderBars();
+  }));
+  box.querySelectorAll("[data-metric]").forEach(b => b.addEventListener("click", () => {
+    metric = b.dataset.metric;
+    box.querySelectorAll("[data-metric]").forEach(x => x.classList.toggle("active", x === b));
+    renderBars();
+  }));
+  renderLayerSvg();
+  renderBars();
+})();
+</script>
+</div>
